@@ -4,6 +4,7 @@ export class SoundSystem {
   constructor() {
     this.context = null;
     this.master = null;
+    this.noiseBuffer = null;
     this.muted = safeGet(STORAGE_SOUND) === "off";
   }
 
@@ -15,8 +16,17 @@ export class SoundSystem {
       this.master = this.context.createGain();
       this.master.gain.value = this.muted ? 0 : 0.72;
       this.master.connect(this.context.destination);
+      this.noiseBuffer = this.createNoiseBuffer(0.5);
     }
     if (this.context.state === "suspended") this.context.resume().catch(() => {});
+  }
+
+  createNoiseBuffer(duration) {
+    const length = Math.ceil(this.context.sampleRate * duration);
+    const buffer = this.context.createBuffer(1, length, this.context.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
+    return buffer;
   }
 
   setMuted(muted) {
@@ -45,15 +55,12 @@ export class SoundSystem {
 
   noise(duration = 0.25, volume = 0.07, cutoff = 900) {
     if (!this.context || !this.master || this.muted) return;
-    const length = Math.ceil(this.context.sampleRate * duration);
-    const buffer = this.context.createBuffer(1, length, this.context.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
+    if (!this.noiseBuffer) this.noiseBuffer = this.createNoiseBuffer(0.5);
     const source = this.context.createBufferSource();
     const filter = this.context.createBiquadFilter();
     const gain = this.context.createGain();
     const now = this.context.currentTime;
-    source.buffer = buffer;
+    source.buffer = this.noiseBuffer;
     filter.type = "lowpass";
     filter.frequency.value = cutoff;
     gain.gain.setValueAtTime(volume, now);
@@ -61,7 +68,7 @@ export class SoundSystem {
     source.connect(filter);
     filter.connect(gain);
     gain.connect(this.master);
-    source.start(now);
+    source.start(now, 0, duration);
   }
 
   shoot() { this.tone(680, 0.09, "square", 0.035, 190); }

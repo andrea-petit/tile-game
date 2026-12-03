@@ -22,6 +22,18 @@ import { showEvent } from "./interface.js";
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
+// Vectores reutilizables: evita cientos de asignaciones por frame y las pausas de GC.
+const _toPlayer = new THREE.Vector3();
+const _direction = new THREE.Vector3();
+const _desired = new THREE.Vector3();
+const _strafe = new THREE.Vector3();
+const _away = new THREE.Vector3();
+const _waypoint = new THREE.Vector3();
+const _move = new THREE.Vector3();
+const _aim = new THREE.Vector3();
+const _shotTarget = new THREE.Vector3();
+const _shotPosition = new THREE.Vector3();
+
 export class Simulation {
   constructor(sound, onFinish) {
     this.sound = sound;
@@ -83,32 +95,36 @@ export class Simulation {
 
   nearestEnemyForAim() {
     if (!this.player) return null;
-    const living = this.enemies.filter((enemy) => enemy.alive);
-    const visible = living.filter((enemy) =>
-      hasLineOfSight(this.player.group.position, enemy.group.position),
-    );
-    const pool = visible.length ? visible : living;
+    const origin = this.player.group.position;
     let nearest = null;
     let nearestDistance = Infinity;
-    for (const enemy of pool) {
-      const distance = this.player.group.position.distanceToSquared(enemy.group.position);
+    let nearestVisible = null;
+    let nearestVisibleDistance = Infinity;
+    for (const enemy of this.enemies) {
+      if (!enemy.alive) continue;
+      const distance = origin.distanceToSquared(enemy.group.position);
       if (distance < nearestDistance) {
         nearest = enemy;
         nearestDistance = distance;
       }
+      // Reutiliza el LOS cacheado por updateEnemies (se refresca a ~8 Hz).
+      if (enemy.los && distance < nearestVisibleDistance) {
+        nearestVisible = enemy;
+        nearestVisibleDistance = distance;
+      }
     }
-    return nearest;
+    return nearestVisible || nearest;
   }
 
   firePlayer() {
     const player = this.player;
     if (!player?.alive || player.fireCooldown > 0 || !this.active) return;
-    const direction = new THREE.Vector3(
+    const direction = _direction.set(
       Math.sin(player.heading),
       0,
       Math.cos(player.heading),
     ).applyAxisAngle(Y_AXIS, (Math.random() - 0.5) * 0.018);
-    const position = player.group.position.clone().addScaledVector(direction, 1.48);
+    const position = _shotPosition.copy(player.group.position).addScaledVector(direction, 1.48);
     position.y = 0.94;
     this.bullets.push(createBullet("player", position, direction, 24, 20));
     player.fireCooldown = 0.21;
@@ -124,11 +140,11 @@ export class Simulation {
     if (!player?.alive) return;
     const from = enemy.group.position;
     const distance = from.distanceTo(player.group.position);
-    const target = player.group.position.clone().addScaledVector(player.velocity, 0.22);
+    const target = _shotTarget.copy(player.group.position).addScaledVector(player.velocity, 0.22);
     const direction = target.sub(from).setY(0).normalize();
     const spread = 0.035 + distance * 0.0035;
     direction.applyAxisAngle(Y_AXIS, (Math.random() - 0.5) * spread);
-    const position = from.clone().addScaledVector(direction, 1.42);
+    const position = _shotPosition.copy(from).addScaledVector(direction, 1.42);
     position.y = 0.92;
     this.bullets.push(createBullet("enemy", position, direction, 10.8, 11));
     particles.spawn(position, enemy.color, 3, 0.9);
@@ -279,7 +295,7 @@ export class Simulation {
       moveX /= moveLength;
       moveZ /= moveLength;
     }
-    const move = new THREE.Vector3(moveX, 0, moveZ);
+    const move = _move.set(moveX, 0, moveZ);
     const responsiveness = 1 - Math.exp(-11 * dt);
     player.velocity.x = THREE.MathUtils.lerp(player.velocity.x, moveX * 6.4, responsiveness);
     player.velocity.z = THREE.MathUtils.lerp(player.velocity.z, moveZ * 6.4, responsiveness);
@@ -294,13 +310,13 @@ export class Simulation {
     let aimDirection = null;
     if (input.keyFire || input.touchFire) {
       const target = this.nearestEnemyForAim();
-      if (target) aimDirection = target.group.position.clone().sub(player.group.position).setY(0);
+      if (target) aimDirection = _aim.copy(target.group.position).sub(player.group.position).setY(0);
     }
     if ((!aimDirection || aimDirection.lengthSq() < 0.01) && input.pointerActive) {
-      aimDirection = input.aimPoint.clone().sub(player.group.position).setY(0);
+      aimDirection = _aim.copy(input.aimPoint).sub(player.group.position).setY(0);
     }
     if ((!aimDirection || aimDirection.lengthSq() < 0.01) && move.lengthSq() > 0.04) {
-      aimDirection = move.clone();
+      aimDirection = _aim.copy(move);
     }
     if (aimDirection?.lengthSq() > 0.01) {
       aimDirection.normalize();
@@ -335,30 +351,35 @@ export class Simulation {
   updateEnemies(dt, time) {
     const player = this.player;
     if (!player) return;
-    const playerTile = worldToTile(player.group.position.x, player.group.position.z);
+    const playerPosition = player.group.position;
+    const playerTile = worldToTile(playerPosition.x, playerPosition.z);
 
     for (const enemy of this.enemies) {
       if (!enemy.alive) continue;
       enemy.fireCooldown -= dt;
       enemy.pathTimer -= dt;
+      enemy.losTimer -= dt;
       enemy.flash = Math.max(0, enemy.flash - dt);
       const position = enemy.group.position;
-      const toPlayer = player.group.position.clone().sub(position).setY(0);
-      const distance = toPlayer.length();
-      const directionToPlayer = distance > 0.001
-        ? toPlayer.clone().multiplyScalar(1 / distance)
-        : new THREE.Vector3();
-      enemy.los = distance < 17 && hasLineOfSight(position, player.group.position);
-      const desired = new THREE.Vector3();
+      _toPlayer.copy(playerPosition).sub(position).setY(0);
+      const distanceSq = _toPlayer.lengthSq();
+      const distance = Math.sqrt(distanceSq);
+      if (distance > 0.001) _direction.copy(_toPlayer).multiplyScalar(1 / distance);
+      else _direction.set(0, 0, 0);
+
+      // El LOS marcha por la rejilla: basta con refrescarlo unas pocas veces por segundo.
+      if (distance >= 17) {
+        enemy.los = false;
+      } else if (enemy.losTimer <= 0) {
+        enemy.los = hasLineOfSight(position, playerPosition);
+        enemy.losTimer = 0.12 + Math.random() * 0.05;
+      }
+      _desired.set(0, 0, 0);
 
       if (enemy.los && distance < 15) {
         const radial = distance > 8 ? 1 : distance < 4.6 ? -0.8 : 0;
-        const strafe = new THREE.Vector3(
-          -directionToPlayer.z,
-          0,
-          directionToPlayer.x,
-        ).multiplyScalar(enemy.strafe * 0.72);
-        desired.addScaledVector(directionToPlayer, radial).add(strafe);
+        _strafe.set(-_direction.z, 0, _direction.x).multiplyScalar(enemy.strafe * 0.72);
+        _desired.addScaledVector(_direction, radial).add(_strafe);
         enemy.pathTimer = 0;
       } else {
         if (enemy.pathTimer <= 0) {
@@ -368,27 +389,27 @@ export class Simulation {
         }
         if (enemy.pathIndex < enemy.path.length) {
           const waypoint = enemy.path[enemy.pathIndex];
-          const toWaypoint = waypoint.clone().sub(position).setY(0);
-          if (toWaypoint.lengthSq() < 0.16) enemy.pathIndex += 1;
-          else desired.add(toWaypoint.normalize());
+          _waypoint.copy(waypoint).sub(position).setY(0);
+          if (_waypoint.lengthSq() < 0.16) enemy.pathIndex += 1;
+          else _desired.add(_waypoint.normalize());
         }
       }
 
       for (const other of this.enemies) {
         if (other === enemy || !other.alive) continue;
-        const away = position.clone().sub(other.group.position).setY(0);
-        const separation = away.length();
+        _away.copy(position).sub(other.group.position).setY(0);
+        const separation = _away.length();
         if (separation > 0.001 && separation < 1.65) {
-          desired.addScaledVector(away.normalize(), (1.65 - separation) * 0.8);
+          _desired.addScaledVector(_away.multiplyScalar(1 / separation), (1.65 - separation) * 0.8);
         }
       }
 
-      if (desired.lengthSq() > 0.01) {
-        desired.normalize();
+      if (_desired.lengthSq() > 0.01) {
+        _desired.normalize();
         const collided = moveCircle(
           position,
-          desired.x * enemy.speed * dt,
-          desired.z * enemy.speed * dt,
+          _desired.x * enemy.speed * dt,
+          _desired.z * enemy.speed * dt,
           enemy.radius,
         );
         if (collided) {
@@ -398,9 +419,9 @@ export class Simulation {
       }
 
       const facing = enemy.los
-        ? directionToPlayer
-        : desired.lengthSq() > 0.01
-          ? desired
+        ? _direction
+        : _desired.lengthSq() > 0.01
+          ? _desired
           : null;
       if (facing) {
         const targetHeading = Math.atan2(facing.x, facing.z);

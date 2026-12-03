@@ -79,6 +79,7 @@ export function createEnemy(spawn, index) {
     strafe: index % 2 ? 1 : -1,
     flash: 0,
     los: false,
+    losTimer: Math.random() * 0.12,
     bar,
     barMaterial,
     barBack,

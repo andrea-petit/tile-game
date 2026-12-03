@@ -4,6 +4,7 @@ import { SoundSystem } from "./audio.js";
 import {
   $,
   bestScore,
+  MAX_PIXEL_RATIO,
   numberFormat,
   reducedMotion,
   safeGet,
@@ -12,7 +13,7 @@ import {
   setText,
   ui,
 } from "./core.js";
-import { camera, composer, dust, renderer, renderFrame } from "./world.js";
+import { camera, dust, renderer, renderFrame, getPixelRatio, setPixelRatio, resizeRender } from "./world.js";
 import { Simulation } from "./simulation.js";
 import { drawMinimap, recordRun, updateHUD } from "./interface.js";
 
@@ -27,7 +28,21 @@ let gameState = "menu";
 let nickname = "";
 let runBest = 0;
 let minimapAccumulator = 0;
+let hudAccumulator = 0;
 let stickPointer = null;
+
+// Seguimiento de rendimiento para bajar/subir la resolución de render en caliente.
+let perfAccumulator = 0;
+let perfFrames = 0;
+let perfCooldown = 0;
+
+const ZERO = new THREE.Vector3(0, 0, 0);
+const camDesired = new THREE.Vector3();
+const camLead = new THREE.Vector3();
+const camTargetVec = new THREE.Vector3();
+const CAM_OFFSET_PORTRAIT = new THREE.Vector3(0, 29, 22);
+const CAM_OFFSET_LANDSCAPE = new THREE.Vector3(0, 23, 17);
+let canvasRect = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
 
 const input = {
   keys: new Set(),
@@ -148,30 +163,27 @@ function togglePause(forcePause = false) {
 }
 
 function updateCamera(dt, time) {
-  const desired = new THREE.Vector3();
   if (gameState === "menu") {
-    cameraTarget.lerp(new THREE.Vector3(0, 0, 0), 1 - Math.exp(-2 * dt));
+    cameraTarget.lerp(ZERO, 1 - Math.exp(-2 * dt));
     const angle = time * 0.075;
-    desired.set(Math.sin(angle) * 14, 25, Math.cos(angle) * 14 + 17);
+    camDesired.set(Math.sin(angle) * 14, 25, Math.cos(angle) * 14 + 17);
   } else if (simulation.player) {
     const player = simulation.player;
-    const lead = player.alive
-      ? new THREE.Vector3(
-          Math.sin(player.heading),
-          0,
-          Math.cos(player.heading),
-        ).multiplyScalar(1.1)
-      : new THREE.Vector3();
-    const target = player.group.position.clone().add(lead).setY(0);
-    cameraTarget.lerp(target, 1 - Math.exp(-4.2 * dt));
-    desired.copy(cameraTarget).add(
-      camera.aspect < 0.8 ? new THREE.Vector3(0, 29, 22) : new THREE.Vector3(0, 23, 17),
+    if (player.alive) {
+      camLead.set(Math.sin(player.heading), 0, Math.cos(player.heading)).multiplyScalar(1.1);
+    } else {
+      camLead.set(0, 0, 0);
+    }
+    camTargetVec.copy(player.group.position).add(camLead).setY(0);
+    cameraTarget.lerp(camTargetVec, 1 - Math.exp(-4.2 * dt));
+    camDesired.copy(cameraTarget).add(
+      camera.aspect < 0.8 ? CAM_OFFSET_PORTRAIT : CAM_OFFSET_LANDSCAPE,
     );
   } else {
-    desired.copy(camera.position);
+    camDesired.copy(camera.position);
   }
 
-  camera.position.lerp(desired, 1 - Math.exp(-3.8 * dt));
+  camera.position.lerp(camDesired, 1 - Math.exp(-3.8 * dt));
   if (simulation.shake > 0.001 && !reducedMotion) {
     camera.position.x += (Math.random() - 0.5) * simulation.shake;
     camera.position.y += (Math.random() - 0.5) * simulation.shake * 0.45;
@@ -189,10 +201,9 @@ function updateSoundButton() {
 }
 
 function updatePointerAim(event) {
-  const rect = renderer.domElement.getBoundingClientRect();
   input.pointerNdc.set(
-    ((event.clientX - rect.left) / rect.width) * 2 - 1,
-    -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    ((event.clientX - canvasRect.left) / canvasRect.width) * 2 - 1,
+    -((event.clientY - canvasRect.top) / canvasRect.height) * 2 + 1,
   );
   input.pointerActive = true;
 }
@@ -347,28 +358,60 @@ window.addEventListener("beforeunload", (event) => {
 function resizeViewport() {
   const width = window.innerWidth;
   const height = window.innerHeight;
-  camera.aspect = width / height;
-  camera.fov = camera.aspect < 0.8 ? 53 : 42;
-  camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(width, height);
-  composer?.setSize(width, height);
+  resizeRender(width, height);
+  canvasRect = { left: 0, top: 0, width, height };
+  // Al redimensionar con la partida en pausa el buffer se limpia: repinta una vez.
+  if (gameState === "paused") renderFrame();
 }
 
-window.addEventListener("resize", resizeViewport);
+let resizeFrame = 0;
+function scheduleResize() {
+  if (resizeFrame) return;
+  resizeFrame = window.requestAnimationFrame(() => {
+    resizeFrame = 0;
+    resizeViewport();
+  });
+}
+
+window.addEventListener("resize", scheduleResize);
+window.addEventListener("orientationchange", scheduleResize);
 resizeViewport();
+
+function tuneResolution(realDt) {
+  if (document.hidden || realDt <= 0) return;
+  perfAccumulator += realDt;
+  perfFrames += 1;
+  perfCooldown -= realDt;
+  if (perfAccumulator < 1.25 || perfCooldown > 0) return;
+  const average = perfAccumulator / perfFrames;
+  perfAccumulator = 0;
+  perfFrames = 0;
+  const ratio = getPixelRatio();
+  if (average > 1 / 45 && ratio > 0.75) {
+    setPixelRatio(ratio - 0.15);
+    perfCooldown = 1.5;
+  } else if (average < 1 / 58 && ratio < MAX_PIXEL_RATIO) {
+    setPixelRatio(ratio + 0.1);
+    perfCooldown = 2.5;
+  }
+}
 
 const timer = new Timer();
 renderer.setAnimationLoop(() => {
   timer.update();
   const realDt = Math.min(timer.getDelta(), 0.25);
+  if (gameState === "paused") return; // La escena queda congelada tras el último frame.
   const dt = Math.min(realDt, 0.05);
   const time = timer.getElapsed();
 
   if (gameState === "playing") {
     refreshPointerAim();
     simulation.update(dt, time, input, realDt);
-    refreshHUD();
+    hudAccumulator -= dt;
+    if (hudAccumulator <= 0) {
+      refreshHUD();
+      hudAccumulator = 1 / 12;
+    }
     minimapAccumulator -= dt;
     if (minimapAccumulator <= 0) {
       drawMinimap(simulation.player, simulation.enemies, time);
@@ -382,6 +425,7 @@ renderer.setAnimationLoop(() => {
 
   if (!reducedMotion) dust.rotation.y = time * 0.006;
   updateCamera(dt, time);
+  tuneResolution(realDt);
   renderFrame();
 });
 

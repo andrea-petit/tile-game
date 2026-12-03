@@ -1,10 +1,14 @@
 import * as THREE from "three";
 import { scene } from "./world.js";
+import { mobileDevice, lowPowerDevice } from "./core.js";
+
+const spawnColor = new THREE.Color();
 
 class ParticleSystem {
   constructor(max = 520) {
     this.max = max;
     this.cursor = 0;
+    this.active = 0;
     this.positions = new Float32Array(max * 3).fill(-999);
     this.colors = new Float32Array(max * 3);
     this.baseColors = new Float32Array(max * 3);
@@ -30,7 +34,7 @@ class ParticleSystem {
   }
 
   spawn(position, colorValue, count = 12, power = 4) {
-    const color = new THREE.Color(colorValue);
+    spawnColor.set(colorValue);
     for (let n = 0; n < count; n += 1) {
       let index = -1;
       for (let attempt = 0; attempt < this.max; attempt += 1) {
@@ -53,14 +57,17 @@ class ParticleSystem {
       this.velocities[i3 + 2] = Math.sin(angle) * speed;
       this.life[index] = 0.35 + Math.random() * 0.65;
       this.maxLife[index] = this.life[index];
-      this.baseColors[i3] = color.r;
-      this.baseColors[i3 + 1] = color.g;
-      this.baseColors[i3 + 2] = color.b;
+      this.baseColors[i3] = spawnColor.r;
+      this.baseColors[i3 + 1] = spawnColor.g;
+      this.baseColors[i3 + 2] = spawnColor.b;
+      this.active += 1;
     }
   }
 
   update(dt) {
+    if (this.active <= 0) return;
     const drag = Math.exp(-1.65 * dt);
+    let alive = 0;
     for (let i = 0; i < this.max; i += 1) {
       if (this.life[i] <= 0) continue;
       const i3 = i * 3;
@@ -70,6 +77,7 @@ class ParticleSystem {
         this.colors[i3] = this.colors[i3 + 1] = this.colors[i3 + 2] = 0;
         continue;
       }
+      alive += 1;
       this.velocities[i3] *= drag;
       this.velocities[i3 + 1] = this.velocities[i3 + 1] * drag - 2.4 * dt;
       this.velocities[i3 + 2] *= drag;
@@ -81,11 +89,13 @@ class ParticleSystem {
       this.colors[i3 + 1] = this.baseColors[i3 + 1] * fade;
       this.colors[i3 + 2] = this.baseColors[i3 + 2] * fade;
     }
+    this.active = alive;
     this.geometry.attributes.position.needsUpdate = true;
     this.geometry.attributes.color.needsUpdate = true;
   }
 
   clear() {
+    this.active = 0;
     this.life.fill(0);
     this.positions.fill(-999);
     this.colors.fill(0);
@@ -94,7 +104,7 @@ class ParticleSystem {
   }
 }
 
-export const particles = new ParticleSystem();
+export const particles = new ParticleSystem(lowPowerDevice ? 260 : 520);
 export const shockwaves = [];
 const shockwaveGeometry = new THREE.RingGeometry(0.7, 0.79, 48);
 
@@ -200,20 +210,30 @@ const shadowMaterial = new THREE.MeshBasicMaterial({
 
 export function createHoverTank(color, isEnemy = false) {
   const group = new THREE.Group();
-  const bodyMaterial = new THREE.MeshPhysicalMaterial({
-    color,
-    emissive: color,
-    emissiveIntensity: isEnemy ? 0.12 : 0.16,
-    metalness: 0.72,
-    roughness: 0.25,
-    clearcoat: 0.9,
-    clearcoatRoughness: 0.16,
-    flatShading: true,
-  });
+  // clearcoat exige el shader físico (más caro); en móviles usamos el estándar.
+  const bodyMaterial = mobileDevice
+    ? new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: isEnemy ? 0.12 : 0.16,
+        metalness: 0.72,
+        roughness: 0.25,
+        flatShading: true,
+      })
+    : new THREE.MeshPhysicalMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: isEnemy ? 0.12 : 0.16,
+        metalness: 0.72,
+        roughness: 0.25,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.16,
+        flatShading: true,
+      });
   const body = new THREE.Mesh(hullGeometry, bodyMaterial);
   body.position.y = 0.88;
-  body.castShadow = true;
-  body.receiveShadow = true;
+  body.castShadow = !lowPowerDevice;
+  body.receiveShadow = !lowPowerDevice;
   group.add(body);
 
   const edgeMaterial = new THREE.LineBasicMaterial({
@@ -223,23 +243,31 @@ export function createHoverTank(color, isEnemy = false) {
   });
   body.add(new THREE.LineSegments(hullEdges, edgeMaterial));
 
-  const cockpitMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0x3d8a94,
-    emissive: color,
-    emissiveIntensity: 0.36,
-    metalness: 0.4,
-    roughness: 0.12,
-    clearcoat: 1,
-  });
+  const cockpitMaterial = mobileDevice
+    ? new THREE.MeshStandardMaterial({
+        color: 0x3d8a94,
+        emissive: color,
+        emissiveIntensity: 0.36,
+        metalness: 0.4,
+        roughness: 0.12,
+      })
+    : new THREE.MeshPhysicalMaterial({
+        color: 0x3d8a94,
+        emissive: color,
+        emissiveIntensity: 0.36,
+        metalness: 0.4,
+        roughness: 0.12,
+        clearcoat: 1,
+      });
   const cockpit = new THREE.Mesh(cockpitGeometry, cockpitMaterial);
   cockpit.scale.set(0.78, 0.55, 1.15);
   cockpit.position.set(0, 1.16, 0.12);
-  cockpit.castShadow = true;
+  cockpit.castShadow = !lowPowerDevice;
   group.add(cockpit);
 
   const barrel = new THREE.Mesh(barrelGeometry, barrelMaterial);
   barrel.position.set(0, 0.93, 0.98);
-  barrel.castShadow = true;
+  barrel.castShadow = !lowPowerDevice;
   group.add(barrel);
 
   const muzzleMaterial = new THREE.MeshBasicMaterial({ color });

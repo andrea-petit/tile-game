@@ -1597,3 +1597,30 @@ kbd {
     display: none;
   }
 }
+
+/* Rendimiento: el blur de fondo sobre un canvas animado es muy caro en GPU
+   integradas y móviles. En esos casos se usa el fondo translúcido plano. */
+body.perf-mobile .launch-panel,
+body.perf-mobile .hud-panel,
+body.perf-mobile .minimap-panel,
+body.perf-mobile .compact-modal,
+body.perf-mobile .results-card,
+body.perf-mobile .icon-button,
+body.perf-mobile .modal-screen,
+body.perf-mobile .results-screen,
+body.perf-low .launch-panel,
+body.perf-low .hud-panel,
+body.perf-low .minimap-panel,
+body.perf-low .compact-modal,
+body.perf-low .results-card,
+body.perf-low .icon-button,
+body.perf-low .modal-screen,
+body.perf-low .results-screen {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+body.perf-mobile .scene-scanlines,
+body.perf-low .scene-scanlines {
+  display: none;
+}

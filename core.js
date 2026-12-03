@@ -10,6 +10,24 @@ export const numberFormat = new Intl.NumberFormat("es-ES");
 export const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
 
+const deviceMemory = Number(navigator.deviceMemory) || 8;
+const hardwareConcurrency = Number(navigator.hardwareConcurrency) || 8;
+export const mobileDevice = coarsePointer
+  || /Android|iPhone|iPad|iPod|Mobile|Silk/i.test(navigator.userAgent || "");
+
+// Equipos que no deberían pagar bloom, materiales físicos ni luces extra.
+// Safari no expone deviceMemory (queda en 8), así que un iPhone moderno no cae aquí.
+export const lowPowerDevice = deviceMemory <= 2
+  || hardwareConcurrency <= 2
+  || (mobileDevice && deviceMemory <= 4 && hardwareConcurrency <= 4);
+
+// Techo de resolución de render. La calidad se ajusta además en tiempo real.
+const tierPixelRatio = lowPowerDevice ? 1 : coarsePointer ? 1.25 : 1.5;
+export const MAX_PIXEL_RATIO = Math.min(window.devicePixelRatio || 1, tierPixelRatio);
+
+if (lowPowerDevice) document.body.classList.add("perf-low");
+else if (mobileDevice) document.body.classList.add("perf-mobile");
+
 export const ui = {
   start: $("#start-screen"),
   hud: $("#game-hud"),

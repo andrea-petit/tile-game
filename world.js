@@ -4,7 +4,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { $, coarsePointer } from "./core.js";
+import { $, coarsePointer, mobileDevice, lowPowerDevice, MAX_PIXEL_RATIO } from "./core.js";
 
 export const TILE = 2;
 export const COLS = 25;
@@ -46,13 +46,16 @@ function detectWebGL() {
 
 function createRenderer(canvas) {
   const support = detectWebGL();
+  const useComposer = support.webgl2 && !lowPowerDevice;
   const webgl1Class = THREE.WebGL1Renderer ?? THREE.WebGLRenderer;
   const rendererClasses = support.webgl2
     ? [THREE.WebGLRenderer, webgl1Class]
     : [webgl1Class];
+  // Con composer el antialias del framebuffer final no aporta: el MSAA se hace
+  // sobre el render target intermedio. Evitarlo ahorra memoria y una resolución.
   const attempts = [
-    { antialias: true, powerPreference: "high-performance" },
-    { antialias: false, powerPreference: "default" },
+    { antialias: !useComposer, powerPreference: "high-performance" },
+    { antialias: !useComposer, powerPreference: "default" },
     { antialias: false, powerPreference: "low-power" },
   ];
   let lastError;
@@ -101,9 +104,10 @@ try {
   throw new Error("WebGL no disponible");
 }
 
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+let currentPixelRatio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+renderer.setPixelRatio(currentPixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = !coarsePointer;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1;
@@ -138,21 +142,47 @@ export const isWebGL2 = renderer.capabilities.isWebGL2;
 export let composer = null;
 export let bloomPass = null;
 
-if (isWebGL2) {
+// El bloom es el efecto más caro del pipeline: en equipos limitados se omite y
+// en el resto se calcula a media resolución (visualmente casi idéntico).
+if (isWebGL2 && !lowPowerDevice) {
   const composerTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
     type: THREE.HalfFloatType,
-    samples: coarsePointer ? 2 : 4,
+    samples: coarsePointer ? 0 : 2,
   });
   composer = new EffectComposer(renderer, composerTarget);
   composer.addPass(new RenderPass(scene, camera));
-  bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.5,
-    0.45,
-    0.88,
+  const bloomScale = coarsePointer ? 0.4 : 0.5;
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.45, 0.88);
+  // EffectComposer fuerza a cada pass a la resolución física completa; escalamos
+  // el bloom para que se calcule a menor resolución (mucha menos carga de GPU).
+  const baseBloomSetSize = bloomPass.setSize.bind(bloomPass);
+  bloomPass.setSize = (width, height) => baseBloomSetSize(
+    Math.max(1, Math.round(width * bloomScale)),
+    Math.max(1, Math.round(height * bloomScale)),
   );
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
+}
+
+export function getPixelRatio() {
+  return currentPixelRatio;
+}
+
+export function setPixelRatio(ratio) {
+  const next = THREE.MathUtils.clamp(ratio, 0.75, MAX_PIXEL_RATIO);
+  if (Math.abs(next - currentPixelRatio) < 0.01) return;
+  currentPixelRatio = next;
+  renderer.setPixelRatio(next);
+  composer?.setPixelRatio(next);
+}
+
+export function resizeRender(width, height) {
+  camera.aspect = width / height;
+  camera.fov = camera.aspect < 0.8 ? 53 : 42;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(currentPixelRatio);
+  renderer.setSize(width, height);
+  composer?.setSize(width, height);
 }
 
 export function renderFrame() {
@@ -163,8 +193,8 @@ export function renderFrame() {
 scene.add(new THREE.HemisphereLight(0x91d9ff, 0x080912, 1.25));
 const keyLight = new THREE.DirectionalLight(0xd5edff, 2.7);
 keyLight.position.set(-12, 26, 14);
-keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(coarsePointer ? 1024 : 2048, coarsePointer ? 1024 : 2048);
+keyLight.castShadow = !coarsePointer;
+keyLight.shadow.mapSize.set(1024, 1024);
 keyLight.shadow.camera.left = -29;
 keyLight.shadow.camera.right = 29;
 keyLight.shadow.camera.top = 29;
@@ -175,12 +205,15 @@ keyLight.shadow.normalBias = 0.025;
 keyLight.shadow.bias = -0.00025;
 scene.add(keyLight);
 
-const cyanLight = new THREE.PointLight(0x28ddef, 48, 22, 2);
-cyanLight.position.set(-16, 4, -4);
-scene.add(cyanLight);
-const magentaLight = new THREE.PointLight(0xff3c78, 34, 20, 2);
-magentaLight.position.set(16, 3, 5);
-scene.add(magentaLight);
+// Las luces puntuales extra son caras por fragmento; en móviles se omiten.
+if (!mobileDevice) {
+  const cyanLight = new THREE.PointLight(0x28ddef, 48, 22, 2);
+  cyanLight.position.set(-16, 4, -4);
+  scene.add(cyanLight);
+  const magentaLight = new THREE.PointLight(0xff3c78, 34, 20, 2);
+  magentaLight.position.set(16, 3, 5);
+  scene.add(magentaLight);
+}
 
 export const grid = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
 function wallRect(col, row, width, height) {
@@ -228,7 +261,9 @@ export function isWallTile(col, row) {
 }
 
 export function isSolidWorld(x, z) {
-  const { col, row } = worldToTile(x, z);
+  // Inline de worldToTile: hasLineOfSight lo llama decenas de veces por frame.
+  const col = Math.floor(x / TILE + COLS / 2);
+  const row = Math.floor(z / TILE + ROWS / 2);
   return isWallTile(col, row);
 }
 
@@ -275,50 +310,63 @@ export function hasLineOfSight(from, to) {
   return true;
 }
 
+const PATH_SIZE = COLS * ROWS;
+const pathGScore = new Float32Array(PATH_SIZE);
+const pathFScore = new Float32Array(PATH_SIZE);
+const pathCameFrom = new Int32Array(PATH_SIZE);
+const pathClosed = new Uint8Array(PATH_SIZE);
+const pathInOpen = new Uint8Array(PATH_SIZE);
+const PATH_DIRECTIONS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
 export function findPath(start, goal) {
   if (isWallTile(goal.col, goal.row)) return [];
   const startIndex = start.row * COLS + start.col;
   const goalIndex = goal.row * COLS + goal.col;
   if (startIndex === goalIndex) return [];
-  const gScore = new Float32Array(COLS * ROWS).fill(Infinity);
-  const fScore = new Float32Array(COLS * ROWS).fill(Infinity);
-  const cameFrom = new Int32Array(COLS * ROWS).fill(-1);
-  const closed = new Uint8Array(COLS * ROWS);
+  pathGScore.fill(Infinity);
+  pathFScore.fill(Infinity);
+  pathCameFrom.fill(-1);
+  pathClosed.fill(0);
+  pathInOpen.fill(0);
   const open = [startIndex];
-  gScore[startIndex] = 0;
-  fScore[startIndex] = Math.abs(start.col - goal.col) + Math.abs(start.row - goal.row);
-  const directions = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  pathGScore[startIndex] = 0;
+  pathFScore[startIndex] = Math.abs(start.col - goal.col) + Math.abs(start.row - goal.row);
+  pathInOpen[startIndex] = 1;
 
   while (open.length) {
     let bestIndex = 0;
     for (let i = 1; i < open.length; i += 1) {
-      if (fScore[open[i]] < fScore[open[bestIndex]]) bestIndex = i;
+      if (pathFScore[open[i]] < pathFScore[open[bestIndex]]) bestIndex = i;
     }
     const current = open.splice(bestIndex, 1)[0];
+    pathInOpen[current] = 0;
     if (current === goalIndex) {
       const path = [];
       let cursor = current;
       while (cursor !== startIndex && cursor >= 0) {
         path.push(tileCenter(cursor % COLS, Math.floor(cursor / COLS)));
-        cursor = cameFrom[cursor];
+        cursor = pathCameFrom[cursor];
       }
       return path.reverse();
     }
-    closed[current] = 1;
+    pathClosed[current] = 1;
     const currentCol = current % COLS;
     const currentRow = Math.floor(current / COLS);
-    for (const [dc, dr] of directions) {
+    for (const [dc, dr] of PATH_DIRECTIONS) {
       const col = currentCol + dc;
       const row = currentRow + dr;
       if (isWallTile(col, row)) continue;
       const neighbor = row * COLS + col;
-      if (closed[neighbor]) continue;
-      const tentative = gScore[current] + 1;
-      if (tentative < gScore[neighbor]) {
-        cameFrom[neighbor] = current;
-        gScore[neighbor] = tentative;
-        fScore[neighbor] = tentative + Math.abs(col - goal.col) + Math.abs(row - goal.row);
-        if (!open.includes(neighbor)) open.push(neighbor);
+      if (pathClosed[neighbor]) continue;
+      const tentative = pathGScore[current] + 1;
+      if (tentative < pathGScore[neighbor]) {
+        pathCameFrom[neighbor] = current;
+        pathGScore[neighbor] = tentative;
+        pathFScore[neighbor] = tentative + Math.abs(col - goal.col) + Math.abs(row - goal.row);
+        if (!pathInOpen[neighbor]) {
+          open.push(neighbor);
+          pathInOpen[neighbor] = 1;
+        }
       }
     }
   }

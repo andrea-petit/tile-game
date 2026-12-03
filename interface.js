@@ -46,11 +46,13 @@ export function updateHUD(state) {
           : "Sistemas estables",
   );
 
-  const alive = enemies.filter((enemy) => enemy.alive).length;
+  let alive = 0;
+  for (let index = 0; index < ui.enemyPips.length; index += 1) {
+    const isAlive = Boolean(enemies[index]?.alive);
+    if (isAlive) alive += 1;
+    ui.enemyPips[index].classList.toggle("is-destroyed", !isAlive);
+  }
   setText(ui.enemyCount, alive);
-  ui.enemyPips.forEach((pip, index) => {
-    pip.classList.toggle("is-destroyed", !enemies[index]?.alive);
-  });
   setText(
     ui.hostileStatus,
     alive === 0
