@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#060910" />
+    <meta
+      name="description"
+      content="TRIADA: arena 3D de tanques triangulares. Elimina a cinco enemigos antes de que terminen los cinco minutos."
+    />
+    <title>TRIADA — Arena 3D</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.162.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.162.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#nickname">Saltar al registro de piloto</a>
+
+    <canvas id="game-canvas" aria-label="Arena tridimensional de TRIADA">
+      Tu navegador necesita WebGL para ejecutar TRIADA.
+    </canvas>
+    <div class="scene-vignette" aria-hidden="true"></div>
+    <div class="scene-scanlines" aria-hidden="true"></div>
+    <div id="damage-flash" class="damage-flash" aria-hidden="true"></div>
+
+    <main id="main-content">
+      <section id="start-screen" class="screen start-screen" aria-labelledby="game-title">
+        <div class="start-layout">
+          <div class="hero-copy">
+            <div class="brand-lockup">
+              <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+                <path d="M24 4 45 41 24 33 3 41Z" />
+              </svg>
+              <span translate="no">TRIADA <small>// TANK PROTOCOL</small></span>
+            </div>
+
+            <p class="eyebrow">Arena táctica · Sector 05</p>
+            <h1 id="game-title">Domina<br /><span>la geometría.</span></h1>
+            <p class="hero-description">
+              Pilota un tanque-nave triangular, utiliza los muros como cobertura y neutraliza a los
+              cinco hostiles antes de que se agote el tiempo.
+            </p>
+
+            <ul class="mission-specs" aria-label="Condiciones de la misión">
+              <li><strong>05</strong><span>enemigos</span></li>
+              <li><strong>05:00</strong><span>minutos</span></li>
+              <li><strong>01</strong><span>tanque</span></li>
+            </ul>
+          </div>
+
+          <div class="launch-panel">
+            <div class="panel-corner" aria-hidden="true"></div>
+            <p class="eyebrow">Identificación requerida</p>
+            <h2 id="launch-title">Registro de piloto</h2>
+            <p class="muted">Tu nickname identificará la puntuación en el ranking local.</p>
+
+            <form id="nickname-form" novalidate>
+              <label for="nickname">Nickname</label>
+              <div class="input-shell">
+                <span aria-hidden="true">›</span>
+                <input
+                  id="nickname"
+                  name="nickname"
+                  type="text"
+                  minlength="2"
+                  maxlength="14"
+                  placeholder="Ej.: Nova_07…"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-describedby="nickname-help nickname-error"
+                  required
+                />
+              </div>
+              <p id="nickname-help" class="field-help">Entre 2 y 14 caracteres. Sin registros externos.</p>
+              <p id="nickname-error" class="field-error" role="alert" aria-live="polite"></p>
+
+              <button class="button button-primary button-full" type="submit">
+                <span>Iniciar misión</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 5 7 7-7 7" />
+                </svg>
+              </button>
+            </form>
+
+            <div class="best-strip">
+              <span>Mejor marca local</span>
+              <strong id="menu-best-score">—</strong>
+            </div>
+
+            <div class="controls-card" aria-label="Controles del juego">
+              <div><kbd>W A S D</kbd><span>Mover tanque</span></div>
+              <div><kbd>Mouse</kbd><span>Apuntar torreta</span></div>
+              <div><kbd>Clic</kbd><span>Disparar</span></div>
+              <div><kbd>Espacio</kbd><span>Disparo con asistencia</span></div>
+              <div><kbd>P / Esc</kbd><span>Pausar</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="game-hud" class="game-hud" aria-label="Información de la partida" hidden>
+        <header class="hud-top">
+          <div class="hud-panel pilot-panel">
+            <svg class="mini-mark" viewBox="0 0 48 48" aria-hidden="true">
+              <path d="M24 4 45 41 24 33 3 41Z" />
+            </svg>
+            <div class="min-w-0">
+              <span class="micro-label">Piloto en línea</span>
+              <strong id="hud-nickname" class="truncate" translate="no">Piloto</strong>
+            </div>
+          </div>
+
+          <div id="timer-panel" class="hud-panel timer-panel" role="timer" aria-label="Tiempo restante">
+            <span class="micro-label">Tiempo restante</span>
+            <strong id="game-timer">05:00</strong>
+            <div class="timer-track" aria-hidden="true"><span id="timer-progress"></span></div>
+          </div>
+
+          <div class="hud-buttons">
+            <button id="sound-button" class="icon-button" type="button" aria-label="Silenciar sonido" title="Silenciar sonido">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path class="speaker" d="M4 9v6h4l5 4V5L8 9H4Z" />
+                <path class="sound-waves" d="M16 8c1.3 1 2 2.3 2 4s-.7 3-2 4m2.5-10c2 1.5 3.5 4 3.5 7s-1.5 5.5-3.5 7" />
+                <path class="mute-cross" d="m16 9 5 6m0-6-5 6" />
+              </svg>
+            </button>
+            <button id="pause-button" class="icon-button" type="button" aria-label="Pausar partida" title="Pausar partida (P)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z" /></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="hud-left">
+          <section class="hud-panel score-panel" aria-label="Puntuación">
+            <span class="micro-label">Score de combate</span>
+            <strong id="game-score">0</strong>
+            <div class="score-meta">
+              <span>Récord <b id="hud-best-score">0</b></span>
+              <span id="combo-label" class="combo-label">Combo ×1</span>
+            </div>
+          </section>
+
+          <section class="hud-panel health-panel" aria-label="Integridad del tanque">
+            <div class="health-heading">
+              <span class="micro-label">Integridad</span>
+              <strong><span id="health-value">100</span><small>%</small></strong>
+            </div>
+            <div class="health-track" aria-hidden="true"><span id="health-progress"></span></div>
+            <span class="micro-label health-status" id="health-status">Sistemas estables</span>
+          </section>
+        </div>
+
+        <aside class="hud-panel hostile-panel" aria-label="Enemigos restantes">
+          <div class="hostile-heading">
+            <span class="micro-label">Hostiles</span>
+            <strong><span id="enemy-count">5</span><small>/5</small></strong>
+          </div>
+          <div id="enemy-pips" class="enemy-pips" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <p id="hostile-status">Cinco señales activas</p>
+        </aside>
+
+        <div id="event-feed" class="event-feed" aria-live="polite" aria-atomic="false"></div>
+
+        <div class="minimap-panel">
+          <div class="minimap-heading"><span>Mapa táctico</span><i></i><small>EN VIVO</small></div>
+          <canvas id="minimap" width="250" height="190" aria-label="Minimapa con la posición de aliados y enemigos"></canvas>
+          <div class="minimap-legend"><span><i class="ally-dot"></i>Tú</span><span><i class="enemy-dot"></i>Hostil</span></div>
+        </div>
+
+        <div class="desktop-hint" aria-hidden="true">
+          <span><kbd>WASD</kbd> mover</span><span><kbd>Mouse</kbd> apuntar</span><span><kbd>Clic</kbd> fuego</span>
+        </div>
+
+        <div id="touch-controls" class="touch-controls" aria-label="Controles táctiles">
+          <div id="move-stick" class="move-stick" role="group" aria-label="Control de movimiento">
+            <div id="stick-knob" class="stick-knob"></div>
+          </div>
+          <button id="touch-fire" class="touch-fire" type="button" aria-label="Disparar con asistencia">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 45 41 24 33 3 41Z" /></svg>
+            <span>Fuego</span>
+          </button>
+        </div>
+      </section>
+
+      <section id="pause-screen" class="screen modal-screen" aria-labelledby="pause-title" hidden>
+        <div class="compact-modal">
+          <p class="eyebrow">Simulación suspendida</p>
+          <h2 id="pause-title">Misión en pausa</h2>
+          <p class="muted">El cronómetro se detendrá hasta que regreses a la arena.</p>
+          <div class="modal-actions">
+            <button id="resume-button" class="button button-primary" type="button">Reanudar misión</button>
+            <button id="quit-button" class="button button-ghost" type="button">Descartar partida</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="results-screen" class="screen results-screen" aria-labelledby="result-title" hidden>
+        <div class="results-card">
+          <header class="results-header">
+            <div>
+              <p id="result-eyebrow" class="eyebrow">Misión cumplida</p>
+              <h2 id="result-title" tabindex="-1">Arena asegurada</h2>
+              <p id="result-subtitle" class="muted">Los cinco hostiles han sido neutralizados.</p>
+            </div>
+            <div id="result-rank" class="rank-badge"><small>Posición local</small><strong>#1</strong></div>
+          </header>
+
+          <div class="results-grid">
+            <div class="result-main">
+              <div class="final-score">
+                <span class="micro-label">Score final</span>
+                <strong id="final-score">0</strong>
+                <span id="record-badge" class="record-badge" hidden>Nuevo récord personal</span>
+              </div>
+
+              <div class="score-comparison">
+                <div><span>Marca anterior</span><strong id="previous-score">—</strong></div>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14 0m-6-6 6 6-6 6" /></svg>
+                <div><span>Esta partida</span><strong id="comparison-score">0</strong></div>
+              </div>
+              <p id="comparison-text" class="comparison-text" aria-live="polite"></p>
+
+              <dl class="run-stats">
+                <div><dt>Hostiles</dt><dd id="stat-kills">0/5</dd></div>
+                <div><dt>Precisión</dt><dd id="stat-accuracy">0%</dd></div>
+                <div><dt>Tiempo</dt><dd id="stat-time">00:00</dd></div>
+              </dl>
+            </div>
+
+            <div class="ranking-block">
+              <div class="ranking-heading"><span class="micro-label">Ranking local</span><small>Top 5</small></div>
+              <ol id="leaderboard" class="leaderboard"></ol>
+            </div>
+          </div>
+
+          <footer class="results-actions">
+            <button id="retry-button" class="button button-primary" type="button">Repetir misión</button>
+            <button id="change-pilot-button" class="button button-ghost" type="button">Cambiar piloto</button>
+          </footer>
+        </div>
+      </section>
+    </main>
+
+    <section id="webgl-fallback" class="screen webgl-fallback" aria-labelledby="webgl-title" tabindex="-1" hidden>
+      <div class="compact-modal">
+        <p class="eyebrow">Diagnóstico del sistema</p>
+        <h1 id="webgl-title">WebGL no está disponible</h1>
+        <p class="muted">
+          TRIADA necesita WebGL para renderizar la arena 3D. El navegador no ha podido crear un
+          contexto gráfico.
+        </p>
+        <ul class="fallback-list">
+          <li>Activa la <strong>aceleración por hardware</strong> en los ajustes del navegador y reinícialo.</li>
+          <li>Actualiza Chrome, Edge, Firefox o Safari a su última versión.</li>
+          <li>Si abres el juego desde otra aplicación, usa el navegador completo.</li>
+          <li>En equipos remotos o máquinas virtuales, habilita la GPU o prueba en un equipo físico.</li>
+        </ul>
+        <p id="webgl-detail" class="field-help"></p>
+        <div class="modal-actions">
+          <button id="webgl-retry" class="button button-primary" type="button">Reintentar</button>
+          <a class="button button-ghost" href="https://get.webgl.org/" target="_blank" rel="noopener">
+            Comprobar WebGL
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <dialog id="quit-dialog" class="confirm-dialog" aria-labelledby="quit-dialog-title">
+      <h2 id="quit-dialog-title">¿Descartar esta partida?</h2>
+      <p>Perderás el score y el tiempo de la misión actual. El ranking guardado no se borrará.</p>
+      <div class="dialog-actions">
+        <button id="cancel-quit" class="button button-ghost" type="button">Seguir jugando</button>
+        <button id="confirm-quit" class="button button-danger" type="button">Descartar partida</button>
+      </div>
+    </dialog>
+
+    <noscript><div class="noscript">Activa JavaScript para iniciar TRIADA.</div></noscript>
+
+    <script type="module" src="game.js"></script>
+  </body>
+</html>

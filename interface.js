@@ -1,0 +1,229 @@
+import {
+  ENEMY_TOTAL,
+  GAME_DURATION,
+  formatTime,
+  loadScores,
+  numberFormat,
+  saveScores,
+  setText,
+  ui,
+} from "./core.js";
+import { COLS, ROWS, HALF_D, HALF_W, grid } from "./world.js";
+
+export function showEvent(text, danger = false) {
+  const item = document.createElement("div");
+  item.className = `event-item${danger ? " is-danger" : ""}`;
+  item.textContent = text;
+  ui.eventFeed.append(item);
+  while (ui.eventFeed.children.length > 3) ui.eventFeed.firstElementChild.remove();
+  window.setTimeout(() => item.remove(), 2700);
+}
+
+export function updateHUD(state) {
+  const { player, enemies, score, runBest, combo, comboTimer, remaining } = state;
+  if (!player) return;
+  setText(ui.score, numberFormat.format(score));
+  setText(ui.hudBest, numberFormat.format(Math.max(runBest, score)));
+  setText(ui.timer, formatTime(remaining));
+  const remainingWhole = Math.ceil(remaining);
+  ui.timerPanel.setAttribute(
+    "aria-label",
+    `${Math.floor(remainingWhole / 60)} minutos y ${remainingWhole % 60} segundos restantes`,
+  );
+  ui.timerProgress.style.transform = `scaleX(${remaining / GAME_DURATION})`;
+  ui.timerPanel.classList.toggle("is-danger", remaining <= 30);
+  setText(ui.health, Math.ceil(player.health));
+  ui.healthProgress.style.transform = `scaleX(${player.health / 100})`;
+  ui.healthPanel.classList.toggle("is-low", player.health <= 30);
+  setText(
+    ui.healthStatus,
+    player.health <= 0
+      ? "Núcleo destruido"
+      : player.health <= 30
+        ? "Integridad crítica"
+        : player.health <= 65
+          ? "Daño moderado"
+          : "Sistemas estables",
+  );
+
+  const alive = enemies.filter((enemy) => enemy.alive).length;
+  setText(ui.enemyCount, alive);
+  ui.enemyPips.forEach((pip, index) => {
+    pip.classList.toggle("is-destroyed", !enemies[index]?.alive);
+  });
+  setText(
+    ui.hostileStatus,
+    alive === 0
+      ? "Arena despejada"
+      : alive === 1
+        ? "Una señal hostil"
+        : `${numberFormat.format(alive)} señales activas`,
+  );
+  ui.combo.classList.toggle("is-active", combo > 1 && comboTimer > 0);
+  setText(ui.combo, `Combo ×${Math.max(1, combo)}`);
+}
+
+function createScoreEntry({ nickname, score, kills, elapsed, reason }) {
+  return {
+    id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
+    name: nickname,
+    score,
+    kills,
+    time: Math.min(GAME_DURATION, Math.floor(elapsed)),
+    result: reason,
+    date: new Date().toISOString(),
+  };
+}
+
+function populateLeaderboard(scores, currentId, currentRank) {
+  ui.leaderboard.replaceChildren();
+  const fragment = document.createDocumentFragment();
+  const visible = scores.slice(0, 5);
+  if (currentRank > 5) visible.push(scores[currentRank - 1]);
+
+  visible.forEach((entry) => {
+    const item = document.createElement("li");
+    if (entry.id === currentId) {
+      item.classList.add("is-current");
+      if (currentRank > 5) item.dataset.rank = String(currentRank).padStart(2, "0");
+    }
+    const name = document.createElement("span");
+    name.className = "player-name";
+    name.setAttribute("translate", "no");
+    name.textContent = entry.name;
+    const points = document.createElement("strong");
+    points.textContent = numberFormat.format(entry.score);
+    item.append(name, points);
+    fragment.append(item);
+  });
+  ui.leaderboard.append(fragment);
+}
+
+export function recordRun(run) {
+  const scoresBefore = loadScores();
+  const personalScores = scoresBefore.filter(
+    (entry) => entry.name.toLocaleLowerCase("es") === run.nickname.toLocaleLowerCase("es"),
+  );
+  const previousBest = personalScores.length
+    ? Math.max(...personalScores.map((entry) => entry.score))
+    : null;
+  const entry = createScoreEntry(run);
+  const scores = [...scoresBefore, entry].sort(
+    (a, b) => b.score - a.score || a.time - b.time || a.date.localeCompare(b.date),
+  );
+  const rank = scores.findIndex((item) => item.id === entry.id) + 1;
+  saveScores(scores);
+
+  const copy = {
+    victory: ["Misión cumplida", "Arena asegurada", "Los cinco hostiles han sido neutralizados."],
+    defeat: ["Unidad fuera de combate", "Tanque destruido", "La arena conserva tus datos. Ajusta la estrategia y vuelve a intentarlo."],
+    time: ["Tiempo agotado", "Fin de la ventana táctica", `Neutralizaste ${run.kills} de ${ENEMY_TOTAL} hostiles antes del cierre.`],
+  }[run.reason];
+
+  setText(ui.resultEyebrow, copy[0]);
+  setText(ui.resultTitle, copy[1]);
+  setText(ui.resultSubtitle, copy[2]);
+  setText(ui.resultRank, `#${rank}`);
+  setText(ui.finalScore, numberFormat.format(run.score));
+  setText(ui.previousScore, previousBest === null ? "—" : numberFormat.format(previousBest));
+  setText(ui.comparisonScore, numberFormat.format(run.score));
+  setText(ui.statKills, `${run.kills}/${ENEMY_TOTAL}`);
+  setText(
+    ui.statAccuracy,
+    `${run.shots ? Math.min(100, Math.round((run.hits / run.shots) * 100)) : 0}%`,
+  );
+  const elapsedSeconds = Math.max(0, Math.floor(run.elapsed));
+  setText(
+    ui.statTime,
+    `${String(Math.floor(elapsedSeconds / 60)).padStart(2, "0")}:${String(elapsedSeconds % 60).padStart(2, "0")}`,
+  );
+
+  const isRecord = previousBest === null || run.score > previousBest;
+  ui.recordBadge.hidden = !isRecord;
+  if (previousBest === null) {
+    setText(ui.comparisonText, `Primera marca registrada para ${run.nickname}.`);
+  } else if (run.score > previousBest) {
+    setText(
+      ui.comparisonText,
+      `Superaste tu mejor marca por ${numberFormat.format(run.score - previousBest)} puntos.`,
+    );
+  } else if (run.score === previousBest) {
+    setText(ui.comparisonText, "Igualaste exactamente tu mejor marca personal.");
+  } else {
+    setText(
+      ui.comparisonText,
+      `Te faltaron ${numberFormat.format(previousBest - run.score)} puntos para igualar tu récord personal.`,
+    );
+  }
+  populateLeaderboard(scores, entry.id, rank);
+  return { rank, previousBest };
+}
+
+const minimapContext = ui.minimap.getContext("2d");
+const minimapUnderlay = document.createElement("canvas");
+minimapUnderlay.width = ui.minimap.width;
+minimapUnderlay.height = ui.minimap.height;
+
+function buildMinimapUnderlay() {
+  const context = minimapUnderlay.getContext("2d");
+  const cellWidth = minimapUnderlay.width / COLS;
+  const cellHeight = minimapUnderlay.height / ROWS;
+  context.fillStyle = "#08131e";
+  context.fillRect(0, 0, minimapUnderlay.width, minimapUnderlay.height);
+  for (let row = 0; row < ROWS; row += 1) {
+    for (let col = 0; col < COLS; col += 1) {
+      context.fillStyle = grid[row][col]
+        ? "#36505f"
+        : (row + col) % 2
+          ? "#102331"
+          : "#0e202d";
+      context.fillRect(
+        col * cellWidth,
+        row * cellHeight,
+        cellWidth - 0.35,
+        cellHeight - 0.35,
+      );
+    }
+  }
+}
+buildMinimapUnderlay();
+
+function worldToMinimap(position) {
+  return {
+    x: ((position.x + HALF_W) / (HALF_W * 2)) * ui.minimap.width,
+    y: ((position.z + HALF_D) / (HALF_D * 2)) * ui.minimap.height,
+  };
+}
+
+export function drawMinimap(player, enemies, time = 0) {
+  const context = minimapContext;
+  context.clearRect(0, 0, ui.minimap.width, ui.minimap.height);
+  context.drawImage(minimapUnderlay, 0, 0);
+  enemies.forEach((enemy) => {
+    if (!enemy.alive) return;
+    const point = worldToMinimap(enemy.group.position);
+    context.beginPath();
+    context.fillStyle = `#${enemy.color.toString(16).padStart(6, "0")}`;
+    context.globalAlpha = 0.78 + Math.sin(time * 5 + enemy.index) * 0.2;
+    context.arc(point.x, point.y, 3.2, 0, Math.PI * 2);
+    context.fill();
+  });
+  context.globalAlpha = 1;
+  if (!player) return;
+  const point = worldToMinimap(player.group.position);
+  const forwardX = Math.sin(player.heading);
+  const forwardZ = Math.cos(player.heading);
+  context.strokeStyle = "#8dffff";
+  context.lineWidth = 1.5;
+  context.beginPath();
+  context.moveTo(point.x, point.y);
+  context.lineTo(point.x + forwardX * 7, point.y + forwardZ * 7);
+  context.stroke();
+  context.beginPath();
+  context.fillStyle = player.alive ? "#70f3ff" : "#53656d";
+  context.shadowColor = "#70f3ff";
+  context.shadowBlur = 6;
+  context.arc(point.x, point.y, 4, 0, Math.PI * 2);
+  context.fill();
+  context.shadowBlur = 0;
+}
