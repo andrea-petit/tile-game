@@ -11,7 +11,7 @@ El proyecto es 100 % estático: no tiene build, dependencias locales ni variable
 Desde la carpeta del proyecto:
 
 ```powershell
-cd C:\Users\PRINCIPAL\neon-tank-arena
+cd ruta\a\neon-tank-arena
 npx vercel
 ```
 
@@ -49,7 +49,7 @@ No hace falta subir ningún lanzador ni servidor local: Vercel sirve `index.html
 Cualquier servidor HTTP estático funciona. Por ejemplo:
 
 ```powershell
-cd C:\Users\PRINCIPAL\neon-tank-arena
+cd ruta\a\neon-tank-arena
 npx serve .
 ```
 
