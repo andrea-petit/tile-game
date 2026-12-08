@@ -65,11 +65,13 @@ Abre la URL que indique el comando. No abras `index.html` con doble clic: los m�
 
 | Acción | Teclado y ratón | Pantalla táctil |
 |---|---|---|
-| Mover el tanque | `WASD` o flechas | Joystick izquierdo |
-| Apuntar | Ratón | Asistencia al disparar |
+| Mover el tanque | `WASD` | Joystick izquierdo |
+| Apuntar | Ratón, flechas (8 direcciones) o `Q`/`E` (giro fino) | Asistencia al disparar |
 | Disparar | Clic izquierdo o `J` | Botón **Fuego** |
 | Disparo con asistencia | `Espacio` | Botón **Fuego** |
 | Pausar / reanudar | `P` o `Esc` | Botón de pausa |
+
+Se puede jugar sin ratón: `WASD` para mover, flechas para apuntar y `Espacio` para disparar con asistencia. Al usar las flechas o `Q`/`E` la mira del ratón se desactiva hasta que vuelvas a mover el ratón.
 
 La partida se pausa automáticamente al cambiar de ventana o pestaña.
 

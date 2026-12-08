@@ -133,6 +133,12 @@ button:not(:disabled),
   touch-action: none;
 }
 
+@media (pointer: fine) {
+  body.is-playing #game-canvas {
+    cursor: crosshair;
+  }
+}
+
 .scene-vignette,
 .scene-scanlines,
 .damage-flash {

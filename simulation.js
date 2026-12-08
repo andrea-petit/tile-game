@@ -96,24 +96,32 @@ export class Simulation {
   nearestEnemyForAim() {
     if (!this.player) return null;
     const origin = this.player.group.position;
-    let nearest = null;
-    let nearestDistance = Infinity;
-    let nearestVisible = null;
-    let nearestVisibleDistance = Infinity;
+    const forwardX = Math.sin(this.player.heading);
+    const forwardZ = Math.cos(this.player.heading);
+    let bestVisible = null;
+    let bestScore = Infinity;
+    let fallback = null;
+    let fallbackDistance = Infinity;
     for (const enemy of this.enemies) {
       if (!enemy.alive) continue;
-      const distance = origin.distanceToSquared(enemy.group.position);
-      if (distance < nearestDistance) {
-        nearest = enemy;
-        nearestDistance = distance;
+      const dx = enemy.group.position.x - origin.x;
+      const dz = enemy.group.position.z - origin.z;
+      const distanceSq = dx * dx + dz * dz;
+      if (distanceSq < fallbackDistance) {
+        fallback = enemy;
+        fallbackDistance = distanceSq;
       }
-      // Reutiliza el LOS cacheado por updateEnemies (se refresca a ~8 Hz).
-      if (enemy.los && distance < nearestVisibleDistance) {
-        nearestVisible = enemy;
-        nearestVisibleDistance = distance;
+      if (!enemy.los) continue;
+      const distance = Math.sqrt(distanceSq) || 0.001;
+      // Alineación con la mira actual: evita que la asistencia gire 180°.
+      const alignment = (dx * forwardX + dz * forwardZ) / distance;
+      const score = distance * (1.8 - alignment);
+      if (score < bestScore) {
+        bestVisible = enemy;
+        bestScore = score;
       }
     }
-    return nearestVisible || nearest;
+    return bestVisible || fallback;
   }
 
   firePlayer() {
@@ -284,11 +292,11 @@ export class Simulation {
     player.flash = Math.max(0, player.flash - dt);
     player.recoil = THREE.MathUtils.damp(player.recoil, 0, 15, dt);
 
-    let moveX = (input.keys.has("KeyD") || input.keys.has("ArrowRight") ? 1 : 0)
-      - (input.keys.has("KeyA") || input.keys.has("ArrowLeft") ? 1 : 0)
+    let moveX = (input.keys.has("KeyD") ? 1 : 0)
+      - (input.keys.has("KeyA") ? 1 : 0)
       + input.stickX;
-    let moveZ = (input.keys.has("KeyS") || input.keys.has("ArrowDown") ? 1 : 0)
-      - (input.keys.has("KeyW") || input.keys.has("ArrowUp") ? 1 : 0)
+    let moveZ = (input.keys.has("KeyS") ? 1 : 0)
+      - (input.keys.has("KeyW") ? 1 : 0)
       + input.stickY;
     const moveLength = Math.hypot(moveX, moveZ);
     if (moveLength > 1) {
@@ -307,8 +315,30 @@ export class Simulation {
     );
     if (collided) player.velocity.multiplyScalar(0.72);
 
+    // Puntería por teclado: flechas = 8 direcciones, Q/E = giro fino.
+    // Tiene prioridad sobre el ratón, para poder jugar sin mouse.
+    const keys = input.keys;
+    const arrowX = (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
+    const arrowZ = (keys.has("ArrowDown") ? 1 : 0) - (keys.has("ArrowUp") ? 1 : 0);
+    const rotate = (keys.has("KeyE") ? 1 : 0) - (keys.has("KeyQ") ? 1 : 0);
     let aimDirection = null;
-    if (input.keyFire || input.touchFire) {
+
+    if (arrowX !== 0 || arrowZ !== 0) {
+      aimDirection = _aim.set(arrowX, 0, arrowZ).normalize();
+      input.aimHeading = Math.atan2(aimDirection.x, aimDirection.z);
+      input.aimRotating = false;
+    } else if (rotate !== 0) {
+      if (!input.aimRotating) {
+        input.aimHeading = player.heading;
+        input.aimRotating = true;
+      }
+      input.aimHeading += rotate * 3 * dt;
+      aimDirection = _aim.set(Math.sin(input.aimHeading), 0, Math.cos(input.aimHeading));
+    } else {
+      input.aimRotating = false;
+    }
+
+    if (!aimDirection && (input.keyFire || input.touchFire)) {
       const target = this.nearestEnemyForAim();
       if (target) aimDirection = _aim.copy(target.group.position).sub(player.group.position).setY(0);
     }

@@ -52,6 +52,8 @@ const input = {
   pointerActive: false,
   pointerNdc: new THREE.Vector2(),
   aimPoint: new THREE.Vector3(0, 0, -5),
+  aimHeading: Math.PI,
+  aimRotating: false,
   stickX: 0,
   stickY: 0,
 };
@@ -65,6 +67,7 @@ function resetInput() {
   input.mouseDown = false;
   input.keyFire = false;
   input.touchFire = false;
+  input.aimRotating = false;
   input.stickX = 0;
   input.stickY = 0;
   stickKnob.style.transform = "translate(0px, 0px)";
@@ -110,6 +113,7 @@ function startGame(playerName) {
   nickname = playerName;
   safeSet(STORAGE_NAME, nickname);
   resetInput();
+  input.pointerActive = false;
   simulation.reset();
   runBest = bestScore();
   minimapAccumulator = 0;
@@ -293,6 +297,14 @@ window.addEventListener("keydown", (event) => {
       togglePause();
       return;
     }
+  }
+  // Al apuntar con teclado se abandona la mira del ratón (evita una mira vieja).
+  if (
+    event.code === "ArrowUp" || event.code === "ArrowDown"
+    || event.code === "ArrowLeft" || event.code === "ArrowRight"
+    || event.code === "KeyQ" || event.code === "KeyE"
+  ) {
+    input.pointerActive = false;
   }
   input.keys.add(event.code);
   if (event.code === "Space" || event.code === "KeyJ") input.keyFire = true;
