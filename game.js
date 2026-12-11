@@ -18,6 +18,7 @@ import {
   ui,
 } from "./core.js";
 import { LEVELS, LEVEL_COUNT } from "./levels.js";
+import { computeModifiers, rollUpgrades, upgradeById } from "./upgrades.js";
 import {
   camera,
   dust,
@@ -46,6 +47,8 @@ let hudAccumulator = 0;
 let stickPointer = null;
 let introTimer = 0;
 let startSector = 0;
+let pendingUpgrades = [];
+let selectedUpgradeId = null;
 
 const campaign = {
   levelIndex: 0,
@@ -55,6 +58,7 @@ const campaign = {
   hits: 0,
   time: 0,
   enemyTotal: 0,
+  upgrades: [],
 };
 
 // Seguimiento de rendimiento para bajar/subir la resolución de render en caliente.
@@ -120,6 +124,108 @@ function unlockProgress(sectorIndex) {
   saveCampaign(progress);
 }
 
+function renderUpgradeLoadout(counts) {
+  if (!ui.upgradeLoadout) return;
+  if (!counts.size) {
+    const empty = document.createElement("span");
+    empty.className = "upgrade-loadout-empty";
+    empty.textContent = "Sin mejoras instaladas.";
+    ui.upgradeLoadout.replaceChildren(empty);
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  for (const [id, count] of counts) {
+    const upgrade = upgradeById(id);
+    if (!upgrade) continue;
+    const chip = document.createElement("span");
+    chip.className = "upgrade-chip";
+    chip.style.setProperty("--upgrade-color", `#${upgrade.color.toString(16).padStart(6, "0")}`);
+    chip.textContent = count > 1 ? `${upgrade.name} ×${count}` : upgrade.name;
+    fragment.append(chip);
+  }
+  ui.upgradeLoadout.replaceChildren(fragment);
+}
+
+function renderUpgradePicker() {
+  if (!ui.upgradeOptions) return;
+  const ownedCounts = new Map();
+  for (const id of campaign.upgrades) {
+    ownedCounts.set(id, (ownedCounts.get(id) || 0) + 1);
+  }
+
+  const fragment = document.createDocumentFragment();
+  pendingUpgrades.forEach((upgrade) => {
+    const level = ownedCounts.get(upgrade.id) || 0;
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "upgrade-card";
+    card.dataset.upgrade = upgrade.id;
+    card.setAttribute("aria-pressed", String(selectedUpgradeId === upgrade.id));
+    card.classList.toggle("is-selected", selectedUpgradeId === upgrade.id);
+    card.style.setProperty("--upgrade-color", `#${upgrade.color.toString(16).padStart(6, "0")}`);
+
+    const icon = document.createElement("span");
+    icon.className = "upgrade-icon";
+    icon.textContent = upgrade.code;
+    icon.setAttribute("aria-hidden", "true");
+
+    const body = document.createElement("span");
+    body.className = "upgrade-body";
+    const name = document.createElement("strong");
+    name.textContent = upgrade.name;
+    const description = document.createElement("small");
+    description.textContent = upgrade.description;
+    body.append(name, description);
+
+    const check = document.createElement("span");
+    check.className = "upgrade-check";
+    check.setAttribute("aria-hidden", "true");
+
+    card.append(icon, body, check);
+    if (level > 0) {
+      const tag = document.createElement("span");
+      tag.className = "upgrade-level";
+      tag.textContent = `Nv. ${level + 1}`;
+      body.append(tag);
+    }
+
+    card.addEventListener("click", () => {
+      selectedUpgradeId = upgrade.id;
+      sound.ui();
+      for (const other of ui.upgradeOptions.querySelectorAll(".upgrade-card")) {
+        const isSelected = other.dataset.upgrade === upgrade.id;
+        other.classList.toggle("is-selected", isSelected);
+        other.setAttribute("aria-pressed", String(isSelected));
+      }
+      updateUpgradePickerStatus();
+    });
+    fragment.append(card);
+  });
+  ui.upgradeOptions.replaceChildren(fragment);
+  renderUpgradeLoadout(ownedCounts);
+  updateUpgradePickerStatus();
+}
+
+function updateUpgradePickerStatus() {
+  const nextLevel = LEVELS[campaign.levelIndex + 1];
+  const ready = !pendingUpgrades.length || Boolean(selectedUpgradeId);
+  ui.nextSectorButton.disabled = !ready;
+  if (!pendingUpgrades.length) {
+    setText(ui.nextSectorButton, nextLevel ? `Desplegar en sector ${nextLevel.code}` : "Continuar");
+    setText(ui.upgradeHint, "Sin mejoras disponibles. Continúa al siguiente sector.");
+  } else if (selectedUpgradeId) {
+    const chosen = upgradeById(selectedUpgradeId);
+    setText(ui.nextSectorButton, nextLevel ? `Desplegar en sector ${nextLevel.code}` : "Continuar");
+    setText(
+      ui.upgradeHint,
+      `${chosen ? chosen.name : "Mejora"} seleccionada. Lista para el siguiente sector.`,
+    );
+  } else {
+    setText(ui.nextSectorButton, "Elige una mejora");
+    setText(ui.upgradeHint, "Selecciona una de las dos mejoras para continuar.");
+  }
+}
+
 function handleFinish(reason) {
   campaign.score += simulation.score;
   campaign.kills += simulation.kills;
@@ -137,6 +243,8 @@ function handleFinish(reason) {
     gameState = "intermission";
     document.body.classList.remove("is-playing");
     sound.victory();
+    pendingUpgrades = rollUpgrades(2, campaign.upgrades);
+    selectedUpgradeId = null;
     setText(ui.sectorClearEyebrow, `Sector ${level.code} despejado`);
     setText(ui.sectorClearTitle, "Avanza al siguiente sector");
     setText(
@@ -144,9 +252,11 @@ function handleFinish(reason) {
       `+${numberFormat.format(simulation.score)} puntos · ${simulation.kills}/${simulation.enemies.length} hostiles · ${formatTime(simulation.elapsed)}`,
     );
     ui.sectorClear.hidden = false;
+    renderUpgradePicker();
     refreshHUD();
     drawMinimap(simulation.player, simulation.enemies, 0, simulation.pickups);
-    window.setTimeout(() => ui.nextSectorButton.focus({ preventScroll: true }), 80);
+    const focusTarget = ui.upgradeOptions?.querySelector(".upgrade-card") || ui.nextSectorButton;
+    window.setTimeout(() => focusTarget.focus({ preventScroll: true }), 80);
     return;
   }
 
@@ -181,7 +291,9 @@ function handleFinish(reason) {
 function loadLevel(index) {
   const level = LEVELS[index];
   campaign.levelIndex = index;
-  simulation.reset(level);
+  pendingUpgrades = [];
+  selectedUpgradeId = null;
+  simulation.reset(level, computeModifiers(campaign.upgrades));
   configureEnemyPips(level.enemies);
   runBest = bestScore();
   minimapAccumulator = 0;
@@ -215,7 +327,7 @@ function loadLevel(index) {
   drawMinimap(simulation.player, simulation.enemies, 0, simulation.pickups);
 }
 
-function startGame(playerName, sectorIndex = 0) {
+function startGame(playerName, sectorIndex = 0, { keepUpgrades = false } = {}) {
   sound.init();
   sound.ui();
   nickname = playerName;
@@ -229,11 +341,22 @@ function startGame(playerName, sectorIndex = 0) {
   campaign.hits = 0;
   campaign.time = 0;
   campaign.enemyTotal = 0;
+  if (!keepUpgrades) campaign.upgrades = [];
+  pendingUpgrades = [];
+  selectedUpgradeId = null;
   loadLevel(sectorIndex);
 }
 
 function nextSector() {
   if (gameState !== "intermission") return;
+  if (pendingUpgrades.length && !selectedUpgradeId) {
+    ui.upgradeHint?.classList.add("is-warning");
+    window.setTimeout(() => ui.upgradeHint?.classList.remove("is-warning"), 700);
+    return;
+  }
+  if (selectedUpgradeId) campaign.upgrades.push(selectedUpgradeId);
+  pendingUpgrades = [];
+  selectedUpgradeId = null;
   ui.sectorClear.hidden = true;
   sound.ui();
   loadLevel(campaign.levelIndex + 1);
@@ -298,6 +421,9 @@ function showMenu() {
   campaign.hits = 0;
   campaign.time = 0;
   campaign.enemyTotal = 0;
+  campaign.upgrades = [];
+  pendingUpgrades = [];
+  selectedUpgradeId = null;
   simulation.reset(LEVELS[0]);
   simulation.active = false;
   document.body.classList.remove("is-playing");
@@ -428,7 +554,9 @@ ui.nickname.addEventListener("input", () => {
   ui.nickname.removeAttribute("aria-invalid");
 });
 
-$("#retry-button").addEventListener("click", () => startGame(nickname, campaign.levelIndex));
+$("#retry-button").addEventListener("click", () => (
+  startGame(nickname, campaign.levelIndex, { keepUpgrades: true })
+));
 $("#change-pilot-button").addEventListener("click", showMenu);
 ui.nextSectorButton.addEventListener("click", nextSector);
 $("#resume-button").addEventListener("click", () => togglePause());

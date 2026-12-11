@@ -1,6 +1,6 @@
 # TRIADA // TANK PROTOCOL
 
-Arena táctica 3D para navegador: pilota un tanque-nave triangular a través de una campaña de **cinco sectores**. Cada sector cambia el mapa, el tiempo límite, la dotación enemiga y la agresividad de los hostiles. Despeja el sector para desbloquear el siguiente y conserva tu puntuación hasta el asalto final. Dentro de cada sector, las posiciones de inicio, los arquetipos enemigos y los drops de poder se sortean en cada partida.
+Arena táctica 3D para navegador: pilota un tanque-nave triangular a través de una campaña de **cinco sectores**. Cada sector cambia el mapa, el tiempo límite, la dotación enemiga y la agresividad de los hostiles. Despeja el sector para desbloquear el siguiente, elige una mejora entre dos opciones sorteadas y conserva tu puntuación hasta el asalto final. Dentro de cada sector, las posiciones de inicio, los arquetipos enemigos y los drops de poder se sortean en cada partida.
 
 El proyecto es 100 % estático: no tiene build, dependencias locales ni variables de entorno. Se puede publicar directamente en Vercel.
 
@@ -79,8 +79,9 @@ La partida se pausa automáticamente al cambiar de ventana o pestaña.
 
 - La campaña tiene cinco sectores. Ganas un sector al destruir a todos sus hostiles.
 - Al despejar un sector recuperas toda la integridad y avanzas al siguiente conservando la puntuación acumulada.
+- Entre sectores (salvo tras el último) eliges una de dos mejoras sorteadas. La mejora se conserva durante el resto de la campaña.
 - Pierdes el sector si tu integridad llega a cero o si termina su cronómetro. Puedes reintentarlo o volver al menú.
-- Al completar el sector final se registra la campaña completa en el ranking local.
+- Al completar el sector final se registra la campaña completa en el ranking local y se muestra un mensaje de felicitación al piloto.
 - Cada impacto suma **10 puntos**.
 - Cada baja suma **100 × combo**; el combo sube hasta ×5 y se mantiene encadenando bajas en un intervalo de ocho segundos.
 - Al despejar un sector se añaden **5 puntos por segundo restante** y **2 puntos por cada punto de integridad**.
@@ -98,6 +99,20 @@ La partida se pausa automáticamente al cambiar de ventana o pestaña.
 | 05 | Núcleo | Asalto final | 12 | 04:00 | Todos los arquetipos y un **Titán** con vida, tamaño y daño propios. |
 
 Cada sector aplica multiplicadores propios de vida, daño, velocidad, cadencia, dispersión, anticipación y enfurecimiento. Los mapas mantienen 37 × 27 tiles para reutilizar cámara, minimapa y colisiones, pero cambian por completo la rejilla, las instancias de suelo y muro y la paleta de color.
+
+Entre sector y sector se abre una pantalla de intermedio con dos mejoras sorteadas de una lista fija de nueve. El jugador elige una y la conserva hasta el final de la partida; las mejoras repetidas se acumulan. El sorteo prioriza los módulos que aún no están instalados, de modo que cada campaña descubre combinaciones distintas. Al despejar el sector 05 se muestra la felicitación final de campaña.
+
+| Mejora | Efecto |
+|---|---|
+| Blindaje reforzado | +30 de integridad máxima. |
+| Placas reactivas | Recibes un 15 % menos de daño. |
+| Núcleo sobrecargado | +25 % de daño de proyectil. |
+| Servos de recarga | -16 % de espera entre disparos. |
+| Propulsores mejorados | +15 % de velocidad de movimiento. |
+| Munición acelerada | +30 % de velocidad de proyectil. |
+| Generador de escudo | Empiezas cada sector con 60 de escudo. |
+| Nanorreparación | Regeneras 1,2 de integridad por segundo. |
+| Colector magnético | +70 % de radio para recoger poderes. |
 
 ## Arena dinámica
 
@@ -141,6 +156,7 @@ styles.css       Diseño responsive y accesibilidad
 game.js          Entrada, eventos, cámara y bucle principal
 core.js          Configuración, almacenamiento y referencias de UI
 levels.js        Campaña: mapas, duración, pools y dificultad de cada sector
+upgrades.js      Catálogo de mejoras permanentes y cálculo de modificadores
 world.js         Escena, mapas, tiles, luces, spawns aleatorios y pathfinding
 actors.js        Tanques y proyectiles
 enemies.js       Arquetipos de nave hostil y sorteo de la formación

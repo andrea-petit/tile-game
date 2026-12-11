@@ -80,16 +80,17 @@ export function updateHUD(state) {
   );
   ui.timerProgress.style.transform = `scaleX(${Math.max(0, remaining / duration)})`;
   ui.timerPanel.classList.toggle("is-danger", remaining <= 30);
+  const healthRatio = player.health / (player.maxHealth || 100);
   setText(ui.health, Math.ceil(player.health));
-  ui.healthProgress.style.transform = `scaleX(${Math.max(0, player.health / (player.maxHealth || 100))})`;
-  ui.healthPanel.classList.toggle("is-low", player.health <= 30);
+  ui.healthProgress.style.transform = `scaleX(${Math.max(0, healthRatio)})`;
+  ui.healthPanel.classList.toggle("is-low", healthRatio <= 0.3);
   setText(
     ui.healthStatus,
     player.health <= 0
       ? "Núcleo destruido"
-      : player.health <= 30
+      : healthRatio <= 0.3
         ? "Integridad crítica"
-        : player.health <= 65
+        : healthRatio <= 0.65
           ? "Daño moderado"
           : "Sistemas estables",
   );
@@ -190,6 +191,10 @@ export function recordRun(run) {
   setText(ui.resultEyebrow, copy[0]);
   setText(ui.resultTitle, copy[1]);
   setText(ui.resultSubtitle, copy[2]);
+  if (ui.campaignCongrats) {
+    ui.campaignCongrats.hidden = !run.campaignComplete;
+    if (run.campaignComplete) setText(ui.campaignCongratsName, run.nickname);
+  }
   setText(ui.resultRank, `#${rank}`);
   setText(ui.finalScore, numberFormat.format(run.score));
   setText(ui.previousScore, previousBest === null ? "—" : numberFormat.format(previousBest));

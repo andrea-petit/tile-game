@@ -15,7 +15,7 @@ function headingToCenter(position) {
   return Math.atan2(-position.x, -position.z);
 }
 
-export function createPlayer(spawn) {
+export function createPlayer(spawn, modifiers = {}) {
   const tank = createHoverTank(0x1cc6da, false);
   tank.group.position.copy(tileCenter(spawn.col, spawn.row));
   const heading = headingToCenter(tank.group.position);
@@ -24,10 +24,11 @@ export function createPlayer(spawn) {
   light.position.y = 0.25;
   tank.group.add(light);
   scene.add(tank.group);
+  const maxHealth = 100 + (modifiers.maxHealth || 0);
   return {
     ...tank,
-    health: 100,
-    maxHealth: 100,
+    health: maxHealth,
+    maxHealth,
     alive: true,
     radius: 0.7,
     velocity: new THREE.Vector3(),
@@ -37,6 +38,8 @@ export function createPlayer(spawn) {
     flash: 0,
     recoil: 0,
     shieldHealth: 0,
+    upgradeShield: 0,
+    regen: modifiers.regen || 0,
     buffs: { rapid: 0, power: 0, triple: 0, shield: 0, speed: 0 },
   };
 }

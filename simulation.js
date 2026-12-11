@@ -17,6 +17,7 @@ import {
 } from "./world.js";
 import { createBullet, createEnemy, createPlayer } from "./actors.js";
 import { pickEnemyProfiles, tuneProfile } from "./enemies.js";
+import { createModifiers } from "./upgrades.js";
 import { randomPowerup } from "./powerups.js";
 import {
   clearShockwaves,
@@ -69,6 +70,7 @@ export class Simulation {
     this.pickupTimer = 0;
     this.level = LEVELS[0];
     this.duration = GAME_DURATION;
+    this.modifiers = createModifiers();
     this.pickupMin = 6;
     this.pickupMax = 13;
     this.ragePerKill = 0.09;
@@ -88,10 +90,11 @@ export class Simulation {
     particles.clear();
   }
 
-  reset(level = LEVELS[0]) {
+  reset(level = LEVELS[0], modifiers = null) {
     this.clear();
     this.level = level;
     this.duration = level.duration ?? GAME_DURATION;
+    this.modifiers = { ...createModifiers(), ...(modifiers || {}) };
     buildMap(level);
 
     // Cada partida sortea posiciones y arquetipos: no hay dos arenas iguales.
@@ -120,7 +123,11 @@ export class Simulation {
       };
     }
 
-    this.player = createPlayer(playerSpawn);
+    this.player = createPlayer(playerSpawn, this.modifiers);
+    if (this.modifiers.shieldStart > 0) {
+      this.player.upgradeShield = this.modifiers.shieldStart;
+      this.player.shieldHealth = this.modifiers.shieldStart;
+    }
     this.enemies = enemySpawns.map((spawn, index) => createEnemy(spawn, index, profiles[index]));
     updateSpawnPads(
       playerSpawn,
@@ -196,8 +203,9 @@ export class Simulation {
     const triple = buffs.triple > 0;
     const empowered = buffs.power > 0;
     const angles = triple ? [-0.17, 0, 0.17] : [0];
-    const damage = empowered ? 40 : 20;
+    const damage = (empowered ? 40 : 20) * (this.modifiers.damage ?? 1);
     const bulletScale = empowered ? 1.32 : 1;
+    const bulletSpeed = 24 * (this.modifiers.bulletSpeed ?? 1);
     for (const offset of angles) {
       const angle = player.heading + offset;
       const direction = _direction
@@ -205,11 +213,11 @@ export class Simulation {
         .applyAxisAngle(Y_AXIS, (Math.random() - 0.5) * 0.018);
       const position = _shotPosition.copy(player.group.position).addScaledVector(direction, 1.48);
       position.y = 0.94;
-      this.bullets.push(createBullet("player", position, direction, 24, damage, {
+      this.bullets.push(createBullet("player", position, direction, bulletSpeed, damage, {
         scale: bulletScale,
       }));
     }
-    player.fireCooldown = buffs.rapid > 0 ? 0.115 : 0.21;
+    player.fireCooldown = (buffs.rapid > 0 ? 0.115 : 0.21) * (this.modifiers.fireRate ?? 1);
     player.recoil = 0.13;
     this.shots += angles.length;
     particles.spawn(_shotPosition, empowered ? 0xffd27a : 0x8dffff, 4, 1.4);
@@ -293,10 +301,13 @@ export class Simulation {
   damagePlayer(amount) {
     const player = this.player;
     if (!player?.alive || player.invulnerable > 0 || !this.active) return;
-    let remaining = amount;
+    let remaining = amount * (this.modifiers.armor ?? 1);
 
-    // El escudo absorbe daño antes de tocar la integridad.
-    if (player.buffs.shield > 0 && player.shieldHealth > 0) {
+    // El escudo absorbe daño antes de tocar la integridad. Vale tanto para el
+    // escudo temporal de los drops como para el generador permanente de campaña.
+    const shieldReady = player.shieldHealth > 0
+      && (player.buffs.shield > 0 || player.upgradeShield > 0);
+    if (shieldReady) {
       const absorbed = Math.min(remaining, player.shieldHealth);
       player.shieldHealth -= absorbed;
       remaining -= absorbed;
@@ -310,6 +321,7 @@ export class Simulation {
       if (player.shieldHealth <= 0.5) {
         player.shieldHealth = 0;
         player.buffs.shield = 0;
+        player.upgradeShield = 0;
       }
       if (remaining <= 0) return;
     }
@@ -455,7 +467,9 @@ export class Simulation {
       if (player.health === before) this.score += 25;
     } else {
       player.buffs[config.id] = Math.max(player.buffs[config.id] || 0, config.duration);
-      if (config.id === "shield") player.shieldHealth = SHIELD_HEALTH;
+      if (config.id === "shield") {
+        player.shieldHealth = Math.max(player.shieldHealth, SHIELD_HEALTH);
+      }
     }
     const position = pickup.visual.group.position.clone();
     position.y = 0.9;
@@ -495,7 +509,8 @@ export class Simulation {
       if (!player?.alive) continue;
       const dx = group.position.x - player.group.position.x;
       const dz = group.position.z - player.group.position.z;
-      if (dx * dx + dz * dz < 1.3 * 1.3) {
+      const collectRadius = 1.3 * (this.modifiers.pickupRadius ?? 1);
+      if (dx * dx + dz * dz < collectRadius * collectRadius) {
         this.collectPickup(pickup);
         this.removePickup(i);
       }
@@ -512,12 +527,19 @@ export class Simulation {
     for (const key of Object.keys(player.buffs)) {
       if (player.buffs[key] > 0) player.buffs[key] = Math.max(0, player.buffs[key] - dt);
     }
-    if (player.shieldHealth > 0 && player.buffs.shield <= 0) player.shieldHealth = 0;
+    if (player.regen > 0 && player.health > 0 && player.health < player.maxHealth) {
+      player.health = Math.min(player.maxHealth, player.health + player.regen * dt);
+    }
+    const upgradeShieldActive = player.upgradeShield > 0 && player.shieldHealth > 0;
+    if (player.shieldHealth > 0 && player.buffs.shield <= 0 && !upgradeShieldActive) {
+      player.shieldHealth = 0;
+    }
 
-    const shieldActive = player.buffs.shield > 0 && player.shieldHealth > 0;
+    const shieldActive = (player.buffs.shield > 0 || upgradeShieldActive)
+      && player.shieldHealth > 0;
     player.shield.visible = shieldActive;
     if (shieldActive) {
-      const ratio = Math.max(0, player.shieldHealth / SHIELD_HEALTH);
+      const ratio = Math.max(0, Math.min(1, player.shieldHealth / SHIELD_HEALTH));
       player.shieldMaterial.opacity = 0.1 + ratio * 0.16 + Math.sin(time * 6) * 0.03;
       player.shield.rotation.y += dt * 0.7;
       player.shield.scale.setScalar(1.55 + Math.sin(time * 4) * 0.04);
@@ -536,7 +558,7 @@ export class Simulation {
     }
     const move = _move.set(moveX, 0, moveZ);
     const responsiveness = 1 - Math.exp(-11 * dt);
-    const maxSpeed = 6.4 * (player.buffs.speed > 0 ? 1.4 : 1);
+    const maxSpeed = 6.4 * (this.modifiers.speed ?? 1) * (player.buffs.speed > 0 ? 1.4 : 1);
     player.velocity.x = THREE.MathUtils.lerp(player.velocity.x, moveX * maxSpeed, responsiveness);
     player.velocity.z = THREE.MathUtils.lerp(player.velocity.z, moveZ * maxSpeed, responsiveness);
     const collided = moveCircle(

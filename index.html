@@ -222,8 +222,23 @@
           <p id="sector-clear-eyebrow" class="eyebrow">Sector 01 despejado</p>
           <h2 id="sector-clear-title">Avanza al siguiente sector</h2>
           <p id="sector-clear-stats" class="muted">+0 puntos · 0/0 hostiles · 00:00</p>
+
+          <div class="upgrade-picker">
+            <div class="upgrade-picker-head">
+              <span class="micro-label">Mejora de campaña</span>
+              <p id="upgrade-hint" class="upgrade-hint" aria-live="polite">
+                Selecciona una de las dos mejoras para continuar.
+              </p>
+            </div>
+            <div id="upgrade-options" class="upgrade-options" role="group" aria-label="Mejoras disponibles"></div>
+            <div class="upgrade-loadout-row">
+              <span class="micro-label">Instaladas</span>
+              <div id="upgrade-loadout" class="upgrade-loadout" aria-label="Mejoras instaladas"></div>
+            </div>
+          </div>
+
           <div class="modal-actions">
-            <button id="next-sector-button" class="button button-primary" type="button">Siguiente sector</button>
+            <button id="next-sector-button" class="button button-primary" type="button" disabled>Elige una mejora</button>
           </div>
         </div>
       </section>
@@ -250,6 +265,14 @@
             </div>
             <div id="result-rank" class="rank-badge"><small>Posición local</small><strong>#1</strong></div>
           </header>
+
+          <div id="campaign-congrats" class="campaign-congrats" role="status" hidden>
+            <span class="campaign-congrats-glyph" aria-hidden="true">✦</span>
+            <div>
+              <strong>¡Felicidades, <span id="campaign-congrats-name">piloto</span>!</strong>
+              <p>Los cinco sectores están asegurados y el Núcleo ha caído. Eres piloto de élite.</p>
+            </div>
+          </div>
 
           <div class="results-grid">
             <div class="result-main">
