@@ -1,6 +1,6 @@
 # TRIADA // TANK PROTOCOL
 
-Arena táctica 3D para navegador: pilota un tanque-nave triangular, usa los muros como cobertura y neutraliza a **nueve hostiles** antes de que termine el cronómetro de **05:00**. Cada partida sortea las posiciones de inicio, los arquetipos enemigos y los drops de poder, así que no hay dos arenas iguales.
+Arena táctica 3D para navegador: pilota un tanque-nave triangular a través de una campaña de **cinco sectores**. Cada sector cambia el mapa, el tiempo límite, la dotación enemiga y la agresividad de los hostiles. Despeja el sector para desbloquear el siguiente y conserva tu puntuación hasta el asalto final. Dentro de cada sector, las posiciones de inicio, los arquetipos enemigos y los drops de poder se sortean en cada partida.
 
 El proyecto es 100 % estático: no tiene build, dependencias locales ni variables de entorno. Se puede publicar directamente en Vercel.
 
@@ -77,19 +77,34 @@ La partida se pausa automáticamente al cambiar de ventana o pestaña.
 
 ## Reglas y puntuación
 
-- Ganas al destruir los nueve tanques hostiles.
-- Pierdes si tu integridad llega a cero o si termina el tiempo.
+- La campaña tiene cinco sectores. Ganas un sector al destruir a todos sus hostiles.
+- Al despejar un sector recuperas toda la integridad y avanzas al siguiente conservando la puntuación acumulada.
+- Pierdes el sector si tu integridad llega a cero o si termina su cronómetro. Puedes reintentarlo o volver al menú.
+- Al completar el sector final se registra la campaña completa en el ranking local.
 - Cada impacto suma **10 puntos**.
 - Cada baja suma **100 × combo**; el combo sube hasta ×5 y se mantiene encadenando bajas en un intervalo de ocho segundos.
-- Al vencer se añaden **5 puntos por segundo restante** y **2 puntos por cada punto de integridad**.
-- El ranking local guarda las 50 mejores partidas y muestra el top 5. También se comparan la puntuación final y la mejor marca anterior del mismo nickname.
+- Al despejar un sector se añaden **5 puntos por segundo restante** y **2 puntos por cada punto de integridad**.
+- El ranking local guarda las 50 mejores partidas y muestra el top 5 con el sector alcanzado. También se comparan la puntuación final y la mejor marca anterior del mismo nickname.
+- El progreso de campaña (sectores desbloqueados y mejor sector) se guarda en `localStorage`; desde el menú puedes empezar en cualquier sector desbloqueado.
+
+## Campaña
+
+| Sector | Nombre | Mapa | Hostiles | Tiempo | Notas |
+|---|---|---|---|---|---|
+| 01 | Iniciación | Arena abierta | 4 | 02:00 | Enemigos lentos, con poco daño y disparos imprecisos. |
+| 02 | Laberinto | Pasillos rotos | 6 | 02:30 | Más cobertura y rutas de flanqueo; empiezan las ráfagas coordinadas. |
+| 03 | Emboscada | Fortaleza central | 8 | 03:00 | Cañones y metralla cubren los cruces. |
+| 04 | Fundición | Líneas de fuego | 10 | 03:30 | Francotiradores y pasillos largos castigan moverse en línea recta. |
+| 05 | Núcleo | Asalto final | 12 | 04:00 | Todos los arquetipos y un **Titán** con vida, tamaño y daño propios. |
+
+Cada sector aplica multiplicadores propios de vida, daño, velocidad, cadencia, dispersión, anticipación y enfurecimiento. Los mapas mantienen 37 × 27 tiles para reutilizar cámara, minimapa y colisiones, pero cambian por completo la rejilla, las instancias de suelo y muro y la paleta de color.
 
 ## Arena dinámica
 
-- **Spawns aleatorios:** el jugador y los nueve hostiles aparecen cada partida en tiles libres distintos, separados entre sí y lejos de los muros. Las balizas del suelo se recolocan con ellos y se apagan con un fundido de 1,4 s para no dejar halos bajo las naves.
-- **Mapa ampliado:** 37 × 27 tiles (74 × 54 unidades), con más cobertura, pasillos y rutas de flanqueo que la versión anterior. Todos los pasillos dejan al menos dos tiles libres, de modo que la nave cabe y puede girar sin quedarse enganchada.
-- **Arquetipos enemigos:** cada partida elige nueve naves entre ocho modelos (algún arquetipo puede repetirse). El *Interceptor* es rápido y orbita; el *Fustigador* es equilibrado; el *Gemelo* dispara ráfagas dobles; el *Cañón* lanza proyectiles lentos y muy dañinos; el *Francotirador* mantiene distancia con tiros veloces; la *Metralla* dispara abanicos de cuatro; el *Enjambre* hostiga con fuego rápido; el *Coloso* acumula vida y ráfagas de tres. Los proyectiles anticipan tu movimiento y, con cada baja, los supervivientes ganan velocidad, cadencia, precisión y daño.
-- **Drops de poder:** caen en puntos aleatorios del mapa a intervalos aleatorios (y algunos hostiles los sueltan al morir). Hay seis tipos: **Reparación** (+35 integridad), **Cadencia** (disparo rápido), **Sobrecarga** (doble daño), **Triple disparo**, **Escudo** (absorbe 60 de daño) y **Turbo** (movimiento acelerado). Los drops temporales aparecen en el HUD y en el minimapa, y caducan a los 22 segundos.
+- **Spawns aleatorios:** el jugador y los hostiles del sector aparecen cada partida en tiles libres distintos, separados entre sí y lejos de los muros. Las balizas del suelo se recolocan con ellos y se apagan con un fundido de 1,4 s para no dejar halos bajo las naves. La separación mínima se relaja en los sectores avanzados para que quepan más naves.
+- **Cinco mapas:** todos usan una rejilla de 37 × 27 tiles (74 × 54 unidades) y dejan al menos dos tiles libres en cada pasillo, de modo que la nave cabe y puede girar sin quedarse enganchada. Cambian los bloques, las rutas, la densidad de cobertura y la paleta: azul (Iniciación), verde (Laberinto), ámbar (Emboscada), rojo (Fundición) y violeta (Núcleo).
+- **Arquetipos enemigos:** cada sector elige su dotación entre ocho modelos según su propio pool (algún arquetipo puede repetirse). El *Interceptor* es rápido y orbita; el *Fustigador* es equilibrado; el *Gemelo* dispara ráfagas dobles; el *Cañón* lanza proyectiles lentos y muy dañinos; el *Francotirador* mantiene distancia con tiros veloces; la *Metralla* dispara abanicos de cuatro; el *Enjambre* hostiga con fuego rápido; el *Coloso* acumula vida y ráfagas de tres. Los proyectiles anticipan tu movimiento y, con cada baja, los supervivientes ganan velocidad, cadencia, precisión y daño. El sector 05 añade un **Titán** como último hostil.
+- **Drops de poder:** caen en puntos aleatorios del mapa a intervalos que se acortan en los sectores avanzados (y algunos hostiles los sueltan al morir). Hay seis tipos: **Reparación** (+35 integridad), **Cadencia** (disparo rápido), **Sobrecarga** (doble daño), **Triple disparo**, **Escudo** (absorbe 60 de daño) y **Turbo** (movimiento acelerado). Los drops temporales aparecen en el HUD y en el minimapa, y caducan a los 22 segundos.
 
 ## Solución de problemas de WebGL
 
@@ -114,7 +129,7 @@ El error no lo provoca Vercel: es una limitación del navegador, del sistema ope
 - HTML5, CSS3 y JavaScript con módulos ES.
 - Three.js `0.162.0` cargado desde jsDelivr. Esta versión se eligió porque mantiene el renderizado de respaldo con WebGL 1; usa WebGL 2 cuando está disponible.
 - Postprocesado con bloom en WebGL 2; en WebGL 1 se usa renderizado directo para mantener la compatibilidad y el rendimiento. Iluminación PBR, sombras, partículas y ondas de choque en ambos modos.
-- Arena de 37 × 27 tiles, colisiones circulares, línea de visión y pathfinding A*.
+- Cinco arenas de 37 × 27 tiles, colisiones circulares, línea de visión y pathfinding A*.
 - Audio sintetizado con Web Audio API, sin archivos externos.
 - Persistencia con `localStorage`; no se envían datos a ningún servidor.
 
@@ -125,7 +140,8 @@ index.html       Interfaz, HUD, menús, controles y pantalla de diagnóstico Web
 styles.css       Diseño responsive y accesibilidad
 game.js          Entrada, eventos, cámara y bucle principal
 core.js          Configuración, almacenamiento y referencias de UI
-world.js         Escena, arena, tiles, luces, spawns aleatorios y pathfinding
+levels.js        Campaña: mapas, duración, pools y dificultad de cada sector
+world.js         Escena, mapas, tiles, luces, spawns aleatorios y pathfinding
 actors.js        Tanques y proyectiles
 enemies.js       Arquetipos de nave hostil y sorteo de la formación
 powerups.js      Catálogo y pesos de los drops de poder
@@ -140,4 +156,4 @@ favicon.svg      Icono del sitio
 
 Navegador actualizado con **WebGL 1.0 o 2.0** y conexión a Internet para cargar Three.js y las fuentes desde el CDN. El juego funciona en escritorio y móvil; los controles táctiles aparecen automáticamente en pantallas compatibles.
 
-El nickname, las preferencias de sonido y las puntuaciones permanecen únicamente en el almacenamiento local de ese navegador. Si el navegador bloquea `localStorage`, la partida sigue funcionando, pero el ranking no persistirá.
+El nickname, las preferencias de sonido, las puntuaciones y el progreso de campaña permanecen únicamente en el almacenamiento local de ese navegador. Si el navegador bloquea `localStorage`, la partida sigue funcionando, pero el ranking y los sectores desbloqueados no persistirán.

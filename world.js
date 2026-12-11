@@ -4,7 +4,8 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { $, coarsePointer, mobileDevice, lowPowerDevice, MAX_PIXEL_RATIO, ENEMY_TOTAL } from "./core.js";
+import { $, coarsePointer, mobileDevice, lowPowerDevice, MAX_PIXEL_RATIO } from "./core.js";
+import { LEVELS, MAX_ENEMIES } from "./levels.js";
 
 export const TILE = 2;
 export const COLS = 37;
@@ -208,52 +209,45 @@ keyLight.shadow.bias = -0.00025;
 scene.add(keyLight);
 
 // Las luces puntuales extra son caras por fragmento; en móviles se omiten.
+let cyanLight = null;
+let magentaLight = null;
 if (!mobileDevice) {
-  const cyanLight = new THREE.PointLight(0x28ddef, 56, 26, 2);
+  cyanLight = new THREE.PointLight(0x28ddef, 56, 26, 2);
   cyanLight.position.set(-24, 4, -8);
   scene.add(cyanLight);
-  const magentaLight = new THREE.PointLight(0xff3c78, 42, 24, 2);
+  magentaLight = new THREE.PointLight(0xff3c78, 42, 24, 2);
   magentaLight.position.set(24, 3, 10);
   scene.add(magentaLight);
 }
 
+// El mapa es mutable: cada sector reconstruye la rejilla y las instancias.
 export const grid = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
-function wallRect(col, row, width, height) {
+let currentLevel = LEVELS[0];
+let floorCells = [];
+let wallCells = [];
+let openSpawnTiles = [];
+let floorMesh = null;
+let wallMesh = null;
+let capMesh = null;
+let gridLines = null;
+let basePlane = null;
+const mapBuiltListeners = [];
+
+export function onMapBuilt(listener) {
+  mapBuiltListeners.push(listener);
+  return () => {
+    const index = mapBuiltListeners.indexOf(listener);
+    if (index >= 0) mapBuiltListeners.splice(index, 1);
+  };
+}
+
+function applyWallRect(col, row, width, height) {
   for (let r = row; r < row + height; r += 1) {
     for (let c = col; c < col + width; c += 1) {
       if (r > 0 && r < ROWS - 1 && c > 0 && c < COLS - 1) grid[r][c] = 1;
     }
   }
 }
-for (let row = 0; row < ROWS; row += 1) {
-  for (let col = 0; col < COLS; col += 1) {
-    if (row === 0 || col === 0 || row === ROWS - 1 || col === COLS - 1) grid[row][col] = 1;
-  }
-}
-// Arena ampliada (37 × 27 tiles). Todos los bloques se separan al menos dos
-// tiles: los pasillos de un solo tile quedaban demasiado justos para el ancho
-// visual de la nave y bloqueaban rutas en la práctica.
-wallRect(7, 4, 3, 3);
-wallRect(27, 4, 3, 3);
-wallRect(7, 20, 3, 3);
-wallRect(27, 20, 3, 3);
-wallRect(16, 3, 5, 2);
-wallRect(16, 22, 5, 2);
-wallRect(3, 11, 2, 5);
-wallRect(32, 11, 2, 5);
-wallRect(17, 12, 3, 3);
-wallRect(11, 9, 2, 2);
-wallRect(24, 9, 2, 2);
-wallRect(11, 17, 2, 2);
-wallRect(24, 17, 2, 2);
-wallRect(4, 7, 2, 2);
-wallRect(31, 7, 2, 2);
-wallRect(4, 16, 2, 2);
-wallRect(31, 16, 2, 2);
-wallRect(15, 8, 2, 2);
-wallRect(20, 8, 2, 2);
-wallRect(15, 17, 2, 2);
-wallRect(20, 17, 2, 2);
 
 export function tileCenter(col, row) {
   return new THREE.Vector3(
@@ -403,24 +397,6 @@ function seededRandom(seed) {
 }
 const random = seededRandom(50421);
 const dummy = new THREE.Object3D();
-const floorCells = [];
-const wallCells = [];
-for (let row = 0; row < ROWS; row += 1) {
-  for (let col = 0; col < COLS; col += 1) {
-    (grid[row][col] ? wallCells : floorCells).push({ col, row });
-  }
-}
-
-// Un tile es válido para aparecer si tiene los 8 vecinos libres: así cualquier
-// nave (incluido el Coloso, radio 0.82) cabe sin quedar incrustada en un muro.
-const openSpawnTiles = floorCells.filter(({ col, row }) => {
-  for (let dr = -1; dr <= 1; dr += 1) {
-    for (let dc = -1; dc <= 1; dc += 1) {
-      if (isWallTile(col + dc, row + dr)) return false;
-    }
-  }
-  return true;
-});
 
 function tileDistance(a, b) {
   return Math.hypot(a.col - b.col, a.row - b.row);
@@ -465,33 +441,26 @@ export function randomOpenTile() {
   return openSpawnTiles[Math.floor(Math.random() * openSpawnTiles.length)];
 }
 
-const floorMesh = new THREE.InstancedMesh(
+// Capacidad máxima: se reutilizan las mismas InstancedMesh al cambiar de sector.
+const MAX_CELLS = ROWS * COLS;
+floorMesh = new THREE.InstancedMesh(
   new THREE.BoxGeometry(TILE * 0.97, 0.28, TILE * 0.97),
   new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.24, roughness: 0.82 }),
-  floorCells.length,
+  MAX_CELLS,
 );
 floorMesh.receiveShadow = true;
-const floorPalette = [0x101d29, 0x122230, 0x0d1a26];
-floorCells.forEach(({ col, row }, index) => {
-  const position = tileCenter(col, row);
-  dummy.position.set(position.x, -0.14, position.z);
-  dummy.rotation.set(0, 0, 0);
-  dummy.updateMatrix();
-  floorMesh.setMatrixAt(index, dummy.matrix);
-  floorMesh.setColorAt(index, new THREE.Color(floorPalette[Math.floor(random() * floorPalette.length)]));
-});
-floorMesh.instanceMatrix.needsUpdate = true;
-floorMesh.instanceColor.needsUpdate = true;
+floorMesh.frustumCulled = false;
 scene.add(floorMesh);
 
-const wallMesh = new THREE.InstancedMesh(
+wallMesh = new THREE.InstancedMesh(
   new THREE.BoxGeometry(TILE * 0.96, 1.5, TILE * 0.96),
   new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.58, roughness: 0.38 }),
-  wallCells.length,
+  MAX_CELLS,
 );
 wallMesh.castShadow = true;
 wallMesh.receiveShadow = true;
-const capMesh = new THREE.InstancedMesh(
+wallMesh.frustumCulled = false;
+capMesh = new THREE.InstancedMesh(
   new THREE.BoxGeometry(1.42, 0.055, 1.42),
   new THREE.MeshStandardMaterial({
     color: 0x254353,
@@ -500,22 +469,9 @@ const capMesh = new THREE.InstancedMesh(
     metalness: 0.7,
     roughness: 0.3,
   }),
-  wallCells.length,
+  MAX_CELLS,
 );
-const wallPalette = [0x203442, 0x253b49, 0x1b303e];
-wallCells.forEach(({ col, row }, index) => {
-  const position = tileCenter(col, row);
-  dummy.position.set(position.x, 0.75, position.z);
-  dummy.updateMatrix();
-  wallMesh.setMatrixAt(index, dummy.matrix);
-  wallMesh.setColorAt(index, new THREE.Color(wallPalette[Math.floor(random() * wallPalette.length)]));
-  dummy.position.y = 1.525;
-  dummy.updateMatrix();
-  capMesh.setMatrixAt(index, dummy.matrix);
-});
-wallMesh.instanceMatrix.needsUpdate = true;
-wallMesh.instanceColor.needsUpdate = true;
-capMesh.instanceMatrix.needsUpdate = true;
+capMesh.frustumCulled = false;
 scene.add(wallMesh, capMesh);
 
 const gridPoints = [];
@@ -529,12 +485,13 @@ for (let row = 0; row <= ROWS; row += 1) {
 }
 const gridGeometry = new THREE.BufferGeometry();
 gridGeometry.setAttribute("position", new THREE.Float32BufferAttribute(gridPoints, 3));
-scene.add(new THREE.LineSegments(
+gridLines = new THREE.LineSegments(
   gridGeometry,
   new THREE.LineBasicMaterial({ color: 0x2a5264, transparent: true, opacity: 0.24 }),
-));
+);
+scene.add(gridLines);
 
-const basePlane = new THREE.Mesh(
+basePlane = new THREE.Mesh(
   new THREE.PlaneGeometry(180, 180),
   new THREE.MeshStandardMaterial({ color: 0x04070c, metalness: 0.08, roughness: 0.96 }),
 );
@@ -542,6 +499,94 @@ basePlane.rotation.x = -Math.PI / 2;
 basePlane.position.y = -0.31;
 basePlane.receiveShadow = true;
 scene.add(basePlane);
+
+function applyTheme(level) {
+  const theme = level.theme;
+  scene.background.set(theme.background);
+  scene.fog.color.set(theme.fog);
+  keyLight.color.set(theme.key);
+  capMesh.material.color.set(theme.cap);
+  capMesh.material.emissive.set(theme.capEmissive);
+  gridLines.material.color.set(theme.grid);
+  basePlane.material.color.set(theme.background);
+  if (dust) dust.material.color.set(theme.dust);
+  if (cyanLight) cyanLight.color.set(theme.accent);
+  if (magentaLight) {
+    magentaLight.color.set(theme.accent);
+    magentaLight.color.offsetHSL(0.45, 0, 0.04);
+  }
+}
+
+// Reconstruye rejilla, instancias y lista de tiles libres para el sector dado.
+export function buildMap(level = LEVELS[0]) {
+  currentLevel = level;
+  for (let row = 0; row < ROWS; row += 1) {
+    for (let col = 0; col < COLS; col += 1) {
+      grid[row][col] = row === 0 || col === 0 || row === ROWS - 1 || col === COLS - 1 ? 1 : 0;
+    }
+  }
+  for (const [col, row, width, height] of level.walls) applyWallRect(col, row, width, height);
+
+  floorCells = [];
+  wallCells = [];
+  for (let row = 0; row < ROWS; row += 1) {
+    for (let col = 0; col < COLS; col += 1) {
+      (grid[row][col] ? wallCells : floorCells).push({ col, row });
+    }
+  }
+
+  const floorPalette = level.theme.floor;
+  floorMesh.count = floorCells.length;
+  floorCells.forEach(({ col, row }, index) => {
+    const position = tileCenter(col, row);
+    dummy.position.set(position.x, -0.14, position.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.updateMatrix();
+    floorMesh.setMatrixAt(index, dummy.matrix);
+    floorMesh.setColorAt(
+      index,
+      new THREE.Color(floorPalette[Math.floor(random() * floorPalette.length)]),
+    );
+  });
+  floorMesh.instanceMatrix.needsUpdate = true;
+  if (floorMesh.instanceColor) floorMesh.instanceColor.needsUpdate = true;
+
+  const wallPalette = level.theme.wall;
+  wallMesh.count = wallCells.length;
+  capMesh.count = wallCells.length;
+  wallCells.forEach(({ col, row }, index) => {
+    const position = tileCenter(col, row);
+    dummy.position.set(position.x, 0.75, position.z);
+    dummy.updateMatrix();
+    wallMesh.setMatrixAt(index, dummy.matrix);
+    wallMesh.setColorAt(
+      index,
+      new THREE.Color(wallPalette[Math.floor(random() * wallPalette.length)]),
+    );
+    dummy.position.y = 1.525;
+    dummy.updateMatrix();
+    capMesh.setMatrixAt(index, dummy.matrix);
+  });
+  wallMesh.instanceMatrix.needsUpdate = true;
+  if (wallMesh.instanceColor) wallMesh.instanceColor.needsUpdate = true;
+  capMesh.instanceMatrix.needsUpdate = true;
+
+  // Un tile es válido para aparecer si tiene los 8 vecinos libres: así cualquier
+  // nave (incluido el Titán, radio 0.82) cabe sin quedar incrustada en un muro.
+  openSpawnTiles = floorCells.filter(({ col, row }) => {
+    for (let dr = -1; dr <= 1; dr += 1) {
+      for (let dc = -1; dc <= 1; dc += 1) {
+        if (isWallTile(col + dc, row + dr)) return false;
+      }
+    }
+    return true;
+  });
+
+  applyTheme(level);
+  hideSpawnPads();
+  mapBuiltListeners.forEach((listener) => listener(level));
+  return currentLevel;
+}
 
 function createSpawnPad(color) {
   const group = new THREE.Group();
@@ -576,7 +621,7 @@ function createSpawnPad(color) {
 // aleatorios. Se desvanecen en el primer segundo y medio: antes quedaban
 // encendidas toda la partida y dejaban un halo extraño bajo cada nave.
 const playerPad = createSpawnPad(0x55efff);
-const enemyPads = Array.from({ length: ENEMY_TOTAL }, (_, index) => (
+const enemyPads = Array.from({ length: MAX_ENEMIES }, (_, index) => (
   createSpawnPad(ENEMY_COLORS[index % ENEMY_COLORS.length])
 ));
 
@@ -652,3 +697,6 @@ export const dust = new THREE.Points(
   }),
 );
 scene.add(dust);
+
+// Primer sector por defecto; game.js llama a buildMap en cada cambio de nivel.
+buildMap(LEVELS[0]);

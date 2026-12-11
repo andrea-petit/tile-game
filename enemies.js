@@ -193,8 +193,11 @@ export const ENEMY_TYPES = [
   },
 ];
 
-export function pickEnemyProfiles(count) {
-  const pool = ENEMY_TYPES.map((profile) => ({ profile, weight: profile.weight }));
+export function pickEnemyProfiles(count, allowedIds = null) {
+  const allowed = allowedIds ? new Set(allowedIds) : null;
+  const pool = ENEMY_TYPES
+    .filter((profile) => !allowed || allowed.has(profile.id))
+    .map((profile) => ({ profile, weight: profile.weight }));
   const chosen = [];
   const distinct = Math.min(count, pool.length);
   while (chosen.length < distinct) {
@@ -215,4 +218,17 @@ export function pickEnemyProfiles(count) {
     chosen.push(chosen[Math.floor(Math.random() * chosen.length)]);
   }
   return chosen;
+}
+
+// Aplica los multiplicadores del sector sin mutar el arquetipo original.
+export function tuneProfile(profile, difficulty = {}) {
+  return {
+    ...profile,
+    health: profile.health * (difficulty.health ?? 1),
+    damage: profile.damage * (difficulty.damage ?? 1),
+    speed: profile.speed * (difficulty.speed ?? 1),
+    cooldownMin: profile.cooldownMin * (difficulty.cooldown ?? 1),
+    cooldownMax: profile.cooldownMax * (difficulty.cooldown ?? 1),
+    spread: profile.spread * (difficulty.spread ?? 1),
+  };
 }

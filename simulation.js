@@ -1,6 +1,8 @@
 import * as THREE from "three";
-import { ENEMY_TOTAL, GAME_DURATION, numberFormat, ui, reducedMotion } from "./core.js";
+import { GAME_DURATION, numberFormat, ui, reducedMotion } from "./core.js";
+import { LEVELS } from "./levels.js";
 import {
+  buildMap,
   findPath,
   hasLineOfSight,
   isSolidWorld,
@@ -14,7 +16,7 @@ import {
   worldToTile,
 } from "./world.js";
 import { createBullet, createEnemy, createPlayer } from "./actors.js";
-import { pickEnemyProfiles } from "./enemies.js";
+import { pickEnemyProfiles, tuneProfile } from "./enemies.js";
 import { randomPowerup } from "./powerups.js";
 import {
   clearShockwaves,
@@ -65,6 +67,12 @@ export class Simulation {
     this.shake = 0;
     this.lastCountdownSecond = 6;
     this.pickupTimer = 0;
+    this.level = LEVELS[0];
+    this.duration = GAME_DURATION;
+    this.pickupMin = 6;
+    this.pickupMax = 13;
+    this.ragePerKill = 0.09;
+    this.maxRage = 0.54;
   }
 
   clear() {
@@ -80,12 +88,38 @@ export class Simulation {
     particles.clear();
   }
 
-  reset() {
+  reset(level = LEVELS[0]) {
     this.clear();
+    this.level = level;
+    this.duration = level.duration ?? GAME_DURATION;
+    buildMap(level);
+
     // Cada partida sortea posiciones y arquetipos: no hay dos arenas iguales.
     const playerSpawn = pickPlayerSpawn();
-    const enemySpawns = pickEnemySpawns(ENEMY_TOTAL, playerSpawn);
-    const profiles = pickEnemyProfiles(ENEMY_TOTAL);
+    const spawnRule = level.spawn || {};
+    const enemySpawns = pickEnemySpawns(
+      level.enemies,
+      playerSpawn,
+      spawnRule.separation ?? 5,
+      spawnRule.clearance ?? 7,
+    );
+    const profiles = pickEnemyProfiles(level.enemies, level.pool)
+      .map((profile) => tuneProfile(profile, level.difficulty));
+
+    // El último hostil del sector final es un Titán con stats propios.
+    if (level.boss && profiles.length) {
+      const base = profiles[profiles.length - 1];
+      profiles[profiles.length - 1] = {
+        ...base,
+        name: level.boss.name,
+        health: base.health * level.boss.health,
+        scale: base.scale * level.boss.scale,
+        damage: base.damage * level.boss.damage,
+        speed: base.speed * level.boss.speed,
+        color: level.boss.color ?? base.color,
+      };
+    }
+
     this.player = createPlayer(playerSpawn);
     this.enemies = enemySpawns.map((spawn, index) => createEnemy(spawn, index, profiles[index]));
     updateSpawnPads(
@@ -102,12 +136,17 @@ export class Simulation {
     this.comboTimer = 0;
     this.shake = 0;
     this.lastCountdownSecond = 6;
-    this.pickupTimer = 5 + Math.random() * 5;
+    const pickup = level.pickup || {};
+    this.pickupMin = pickup.min ?? 6;
+    this.pickupMax = pickup.max ?? 13;
+    this.pickupTimer = 4 + Math.random() * 3;
+    this.ragePerKill = level.difficulty?.rage ?? 0.09;
+    this.maxRage = level.difficulty?.maxRage ?? 0.54;
     this.active = true;
   }
 
   getRemaining() {
-    return Math.max(0, GAME_DURATION - this.elapsed);
+    return Math.max(0, this.duration - this.elapsed);
   }
 
   finish(reason) {
@@ -186,9 +225,12 @@ export class Simulation {
     const distance = from.distanceTo(player.group.position);
     // Los supervivientes se vuelven más precisos y dañinos: la partida no se
     // relaja aunque queden pocos hostiles.
-    const rage = Math.min(this.kills * 0.09, 0.54);
+    const rage = Math.min(this.kills * this.ragePerKill, this.maxRage);
     // Predicción de movimiento proporcional al tiempo de vuelo del proyectil.
-    const lead = Math.min(distance / profile.bulletSpeed, 0.75);
+    const lead = Math.min(
+      Math.min(distance / profile.bulletSpeed, 0.75) * (this.level.difficulty?.lead ?? 1),
+      1,
+    );
     const target = _shotTarget.copy(player.group.position).addScaledVector(player.velocity, lead);
     const direction = _shotDirection.copy(target).sub(from).setY(0);
     if (direction.lengthSq() < 0.0001) direction.set(0, 0, 1);
@@ -230,7 +272,7 @@ export class Simulation {
     );
     // Algunos hostiles sueltan un poder al caer.
     if (Math.random() < 0.22) this.spawnPickup(enemy.group.position);
-    if (this.kills === ENEMY_TOTAL) this.finish("victory");
+    if (this.kills === this.enemies.length) this.finish("victory");
   }
 
   damageEnemy(enemy, damage) {
@@ -430,7 +472,7 @@ export class Simulation {
   updatePickups(dt, time) {
     this.pickupTimer -= dt;
     if (this.pickupTimer <= 0) {
-      this.pickupTimer = 6 + Math.random() * 7;
+      this.pickupTimer = this.pickupMin + Math.random() * Math.max(0, this.pickupMax - this.pickupMin);
       if (this.pickups.length < MAX_PICKUPS) this.spawnRandomPickup();
     }
 
@@ -574,7 +616,7 @@ export class Simulation {
     const playerPosition = player.group.position;
     const playerTile = worldToTile(playerPosition.x, playerPosition.z);
     // Enfurecimiento progresivo: cada baja acelera y agresiva a los supervivientes.
-    const rage = Math.min(this.kills * 0.09, 0.54);
+    const rage = Math.min(this.kills * this.ragePerKill, this.maxRage);
 
     for (const enemy of this.enemies) {
       if (!enemy.alive) continue;

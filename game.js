@@ -4,15 +4,20 @@ import { SoundSystem } from "./audio.js";
 import {
   $,
   bestScore,
+  configureEnemyPips,
+  formatTime,
+  loadCampaign,
   MAX_PIXEL_RATIO,
   numberFormat,
   reducedMotion,
   safeGet,
   safeSet,
+  saveCampaign,
   STORAGE_NAME,
   setText,
   ui,
 } from "./core.js";
+import { LEVELS, LEVEL_COUNT } from "./levels.js";
 import {
   camera,
   dust,
@@ -39,6 +44,18 @@ let runBest = 0;
 let minimapAccumulator = 0;
 let hudAccumulator = 0;
 let stickPointer = null;
+let introTimer = 0;
+let startSector = 0;
+
+const campaign = {
+  levelIndex: 0,
+  score: 0,
+  kills: 0,
+  shots: 0,
+  hits: 0,
+  time: 0,
+  enemyTotal: 0,
+};
 
 // Seguimiento de rendimiento para bajar/subir la resolución de render en caliente.
 let perfAccumulator = 0;
@@ -83,32 +100,77 @@ function resetInput() {
 }
 
 function refreshHUD() {
+  const pendingScore = gameState === "playing" || gameState === "intro" ? simulation.score : 0;
   updateHUD({
     player: simulation.player,
     enemies: simulation.enemies,
-    score: simulation.score,
+    score: campaign.score + pendingScore,
     runBest,
     combo: simulation.combo,
     comboTimer: simulation.comboTimer,
     remaining: simulation.getRemaining(),
+    duration: simulation.duration,
   });
 }
 
-function handleFinish(reason) {
-  gameState = "results";
-  resetInput();
-  document.body.classList.remove("is-playing");
-  if (reason === "victory") sound.victory();
-  else sound.defeat();
+function unlockProgress(sectorIndex) {
+  const progress = loadCampaign();
+  progress.unlocked = Math.max(progress.unlocked, Math.min(LEVEL_COUNT, sectorIndex + 2));
+  progress.bestSector = Math.max(progress.bestSector, Math.min(LEVEL_COUNT, sectorIndex + 1));
+  saveCampaign(progress);
+}
 
+function handleFinish(reason) {
+  campaign.score += simulation.score;
+  campaign.kills += simulation.kills;
+  campaign.shots += simulation.shots;
+  campaign.hits += simulation.hits;
+  campaign.time += simulation.elapsed;
+  campaign.enemyTotal += simulation.enemies.length;
+
+  const level = LEVELS[campaign.levelIndex];
+  const isFinalSector = campaign.levelIndex >= LEVEL_COUNT - 1;
+  resetInput();
+
+  if (reason === "victory" && !isFinalSector) {
+    unlockProgress(campaign.levelIndex);
+    gameState = "intermission";
+    document.body.classList.remove("is-playing");
+    sound.victory();
+    setText(ui.sectorClearEyebrow, `Sector ${level.code} despejado`);
+    setText(ui.sectorClearTitle, "Avanza al siguiente sector");
+    setText(
+      ui.sectorClearStats,
+      `+${numberFormat.format(simulation.score)} puntos · ${simulation.kills}/${simulation.enemies.length} hostiles · ${formatTime(simulation.elapsed)}`,
+    );
+    ui.sectorClear.hidden = false;
+    refreshHUD();
+    drawMinimap(simulation.player, simulation.enemies, 0, simulation.pickups);
+    window.setTimeout(() => ui.nextSectorButton.focus({ preventScroll: true }), 80);
+    return;
+  }
+
+  if (reason === "victory") {
+    unlockProgress(campaign.levelIndex);
+    sound.victory();
+  } else {
+    sound.defeat();
+  }
+
+  gameState = "results";
+  document.body.classList.remove("is-playing");
   recordRun({
     nickname,
-    score: simulation.score,
-    kills: simulation.kills,
-    shots: simulation.shots,
-    hits: simulation.hits,
-    elapsed: simulation.elapsed,
+    score: campaign.score,
+    kills: campaign.kills,
+    shots: campaign.shots,
+    hits: campaign.hits,
+    elapsed: campaign.time,
     reason,
+    sector: campaign.levelIndex + 1,
+    sectorName: `Sector ${level.code} · ${level.name}`,
+    enemyTotal: campaign.enemyTotal,
+    campaignComplete: reason === "victory" && isFinalSector,
   });
   refreshHUD();
   drawMinimap(simulation.player, simulation.enemies, 0, simulation.pickups);
@@ -116,28 +178,65 @@ function handleFinish(reason) {
   window.setTimeout(() => ui.resultTitle.focus({ preventScroll: true }), 80);
 }
 
-function startGame(playerName) {
+function loadLevel(index) {
+  const level = LEVELS[index];
+  campaign.levelIndex = index;
+  simulation.reset(level);
+  configureEnemyPips(level.enemies);
+  runBest = bestScore();
+  minimapAccumulator = 0;
+  hudAccumulator = 0;
+  cameraTarget.copy(simulation.player.group.position);
+  gameState = "intro";
+  introTimer = 1.7;
+  resetInput();
+  input.pointerActive = false;
+  ui.start.hidden = true;
+  ui.results.hidden = true;
+  ui.pause.hidden = true;
+  ui.sectorClear.hidden = true;
+  ui.hud.hidden = false;
+  document.body.classList.add("is-playing");
+  setText(ui.hudNickname, nickname);
+  setText(ui.hudBest, numberFormat.format(runBest));
+  setText(
+    ui.sectorLabel,
+    `SECTOR ${level.code}/${String(LEVEL_COUNT).padStart(2, "0")} · ${level.name.toUpperCase()}`,
+  );
+  setText(ui.sectorBannerCode, `SECTOR ${level.code} · ${level.tagline.toUpperCase()}`);
+  setText(ui.sectorBannerName, level.name);
+  setText(
+    ui.sectorBannerMeta,
+    `${level.enemies} hostiles · ${formatTime(level.duration)}${level.boss ? ` · ${level.boss.name} desplegado` : ""}`,
+  );
+  ui.sectorBanner.hidden = false;
+  ui.eventFeed.replaceChildren();
+  refreshHUD();
+  drawMinimap(simulation.player, simulation.enemies, 0, simulation.pickups);
+}
+
+function startGame(playerName, sectorIndex = 0) {
   sound.init();
   sound.ui();
   nickname = playerName;
   safeSet(STORAGE_NAME, nickname);
   resetInput();
   input.pointerActive = false;
-  simulation.reset();
-  runBest = bestScore();
-  minimapAccumulator = 0;
-  cameraTarget.copy(simulation.player.group.position);
-  gameState = "playing";
-  ui.start.hidden = true;
-  ui.results.hidden = true;
-  ui.pause.hidden = true;
-  ui.hud.hidden = false;
-  document.body.classList.add("is-playing");
-  setText(ui.hudNickname, nickname);
-  setText(ui.hudBest, numberFormat.format(runBest));
-  ui.eventFeed.replaceChildren();
-  refreshHUD();
-  drawMinimap(simulation.player, simulation.enemies, 0, simulation.pickups);
+  campaign.levelIndex = sectorIndex;
+  campaign.score = 0;
+  campaign.kills = 0;
+  campaign.shots = 0;
+  campaign.hits = 0;
+  campaign.time = 0;
+  campaign.enemyTotal = 0;
+  loadLevel(sectorIndex);
+}
+
+function nextSector() {
+  if (gameState !== "intermission") return;
+  ui.sectorClear.hidden = true;
+  sound.ui();
+  loadLevel(campaign.levelIndex + 1);
 }
 
 function updateMenuBest() {
@@ -145,18 +244,72 @@ function updateMenuBest() {
   setText(ui.menuBest, best ? numberFormat.format(best) : "Sin récord");
 }
 
+function renderSectorSelect() {
+  if (!ui.sectorSelect) return;
+  const progress = loadCampaign();
+  startSector = Math.min(Math.max(0, startSector), progress.unlocked - 1);
+  const fragment = document.createDocumentFragment();
+  LEVELS.forEach((level, index) => {
+    const unlocked = index < progress.unlocked;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "sector-node";
+    button.dataset.sector = String(index);
+    button.disabled = !unlocked;
+    button.setAttribute("aria-pressed", String(index === startSector));
+    button.classList.toggle("is-selected", index === startSector);
+    button.classList.toggle("is-locked", !unlocked);
+    const code = document.createElement("span");
+    code.className = "sector-code";
+    code.textContent = level.code;
+    const name = document.createElement("span");
+    name.className = "sector-name";
+    name.textContent = level.name;
+    const meta = document.createElement("span");
+    meta.className = "sector-meta";
+    meta.textContent = unlocked ? `${level.enemies} hostiles` : "Bloqueado";
+    button.append(code, name, meta);
+    button.addEventListener("click", () => {
+      startSector = index;
+      sound.ui();
+      renderSectorSelect();
+    });
+    fragment.append(button);
+  });
+  ui.sectorSelect.replaceChildren(fragment);
+  setText(
+    ui.sectorSelectLabel,
+    `Campaña · ${progress.unlocked}/${LEVEL_COUNT} sectores desbloqueados`,
+  );
+  const level = LEVELS[startSector];
+  if (ui.specEnemies) setText(ui.specEnemies, String(level.enemies).padStart(2, "0"));
+  if (ui.specDuration) setText(ui.specDuration, formatTime(level.duration));
+  if (ui.startButton) setText(ui.startButton, `Desplegar en sector ${level.code}`);
+}
+
 function showMenu() {
   if (ui.quitDialog.open) ui.quitDialog.close();
   gameState = "menu";
   resetInput();
-  simulation.reset();
+  campaign.levelIndex = 0;
+  campaign.score = 0;
+  campaign.kills = 0;
+  campaign.shots = 0;
+  campaign.hits = 0;
+  campaign.time = 0;
+  campaign.enemyTotal = 0;
+  simulation.reset(LEVELS[0]);
   simulation.active = false;
   document.body.classList.remove("is-playing");
   ui.results.hidden = true;
   ui.pause.hidden = true;
+  ui.sectorClear.hidden = true;
+  ui.sectorBanner.hidden = true;
   ui.hud.hidden = true;
   ui.start.hidden = false;
   ui.nickname.value = nickname || safeGet(STORAGE_NAME) || "";
+  startSector = loadCampaign().unlocked - 1;
+  renderSectorSelect();
   updateMenuBest();
 }
 
@@ -267,7 +420,7 @@ ui.form.addEventListener("submit", (event) => {
   }
   ui.nicknameError.textContent = "";
   ui.nickname.removeAttribute("aria-invalid");
-  startGame(value);
+  startGame(value, startSector);
 });
 
 ui.nickname.addEventListener("input", () => {
@@ -275,8 +428,9 @@ ui.nickname.addEventListener("input", () => {
   ui.nickname.removeAttribute("aria-invalid");
 });
 
-$("#retry-button").addEventListener("click", () => startGame(nickname));
+$("#retry-button").addEventListener("click", () => startGame(nickname, campaign.levelIndex));
 $("#change-pilot-button").addEventListener("click", showMenu);
+ui.nextSectorButton.addEventListener("click", nextSector);
 $("#resume-button").addEventListener("click", () => togglePause());
 $("#pause-button").addEventListener("click", () => togglePause());
 $("#quit-button").addEventListener("click", () => {
@@ -437,6 +591,13 @@ renderer.setAnimationLoop(() => {
     if (minimapAccumulator <= 0) {
       drawMinimap(simulation.player, simulation.enemies, time, simulation.pickups);
       minimapAccumulator = 1 / 15;
+    }
+  } else if (gameState === "intro") {
+    introTimer -= realDt;
+    simulation.updateAmbient(dt, time, false);
+    if (introTimer <= 0) {
+      ui.sectorBanner.hidden = true;
+      gameState = "playing";
     }
   } else if (gameState === "menu") {
     simulation.updateAmbient(dt, time, true);

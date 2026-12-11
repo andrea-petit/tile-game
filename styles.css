@@ -353,6 +353,77 @@ body.no-webgl #main-content {
   text-transform: uppercase;
 }
 
+/* Selector de sector de la campaña */
+.sector-picker {
+  margin: 0 0 1.4rem;
+}
+
+.sector-picker .micro-label {
+  display: block;
+  margin-bottom: 0.55rem;
+  color: #8aa6b2;
+}
+
+.sector-select {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.sector-node {
+  display: grid;
+  gap: 0.12rem;
+  min-width: 0;
+  padding: 0.5rem 0.42rem;
+  border: 1px solid var(--line);
+  background: rgba(3, 9, 16, 0.55);
+  color: #a5bbc5;
+  text-align: left;
+  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease, opacity 160ms ease;
+}
+
+.sector-node:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--line-strong);
+}
+
+.sector-node.is-selected {
+  border-color: var(--cyan);
+  background: rgba(112, 243, 255, 0.09);
+  box-shadow: inset 0 0 18px rgba(112, 243, 255, 0.06);
+}
+
+.sector-node.is-locked {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.sector-code {
+  color: var(--cyan);
+  font-family: var(--display);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1;
+}
+
+.sector-name {
+  overflow: hidden;
+  font-size: 0.47rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+.sector-meta {
+  overflow: hidden;
+  color: #718a96;
+  font-size: 0.5rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .launch-panel,
 .hud-panel,
 .minimap-panel,
@@ -646,10 +717,21 @@ kbd {
 }
 
 .timer-panel {
-  min-width: 166px;
-  padding: 0.55rem 1.25rem 0.65rem;
+  min-width: 220px;
+  padding: 0.5rem 1.25rem 0.65rem;
   text-align: center;
   clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%, 0 10px);
+}
+
+.sector-hud {
+  display: block;
+  margin-bottom: 0.1rem;
+  color: var(--cyan);
+  font-family: var(--display);
+  font-size: 0.56rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 
 #game-timer {
@@ -1071,6 +1153,69 @@ kbd {
   backdrop-filter: blur(10px);
 }
 
+.sector-clear-screen {
+  z-index: 24;
+}
+
+.sector-clear-card {
+  width: min(520px, 100%);
+}
+
+.sector-banner {
+  position: fixed;
+  z-index: 30;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  gap: 0.2rem;
+  min-width: min(460px, 86vw);
+  padding: 1.35rem 2rem 1.5rem;
+  border: 1px solid var(--line-strong);
+  background: linear-gradient(145deg, rgba(11, 21, 35, 0.94), rgba(6, 12, 22, 0.92));
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.52), 0 0 70px rgba(112, 243, 255, 0.08);
+  text-align: center;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  backdrop-filter: blur(16px);
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 0 100%);
+  animation: sector-banner-in 320ms ease-out;
+}
+
+.sector-banner-code {
+  color: var(--cyan);
+  font-family: var(--display);
+  font-size: 0.62rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.sector-banner strong {
+  font-family: var(--display);
+  font-size: clamp(1.8rem, 5vw, 2.5rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  text-transform: uppercase;
+}
+
+.sector-banner p {
+  margin: 0.2rem 0 0;
+  color: #8aa6b2;
+  font-size: 0.76rem;
+  letter-spacing: 0.06em;
+}
+
+@keyframes sector-banner-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
 .compact-modal {
   width: min(460px, 100%);
   padding: 2rem;
@@ -1297,13 +1442,29 @@ kbd {
   color: var(--cyan);
 }
 
+.leaderboard .player-cell {
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
+  min-width: 0;
+}
+
 .leaderboard .player-name {
+  min-width: 0;
   overflow: hidden;
   color: #b8cbd3;
   font-size: 0.72rem;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.leaderboard .player-sector {
+  flex: none;
+  color: #6f8b96;
+  font-family: var(--display);
+  font-size: 0.55rem;
+  letter-spacing: 0.08em;
 }
 
 .leaderboard strong {
@@ -1498,6 +1659,23 @@ kbd {
 
   .results-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .sector-select {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .sector-hud {
+    max-width: 120px;
+    margin-right: auto;
+    margin-left: auto;
+    overflow: hidden;
+    font-size: 0.48rem;
+    letter-spacing: 0.08em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 

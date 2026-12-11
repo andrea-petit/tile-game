@@ -1,5 +1,4 @@
 import {
-  ENEMY_TOTAL,
   GAME_DURATION,
   formatTime,
   loadScores,
@@ -8,7 +7,8 @@ import {
   setText,
   ui,
 } from "./core.js";
-import { COLS, ROWS, HALF_D, HALF_W, grid } from "./world.js";
+import { LEVEL_COUNT } from "./levels.js";
+import { COLS, ROWS, HALF_D, HALF_W, grid, onMapBuilt } from "./world.js";
 import { POWERUPS } from "./powerups.js";
 
 export function showEvent(text, danger = false) {
@@ -59,7 +59,16 @@ function renderBuffs(player) {
 }
 
 export function updateHUD(state) {
-  const { player, enemies, score, runBest, combo, comboTimer, remaining } = state;
+  const {
+    player,
+    enemies,
+    score,
+    runBest,
+    combo,
+    comboTimer,
+    remaining,
+    duration = GAME_DURATION,
+  } = state;
   if (!player) return;
   setText(ui.score, numberFormat.format(score));
   setText(ui.hudBest, numberFormat.format(Math.max(runBest, score)));
@@ -69,10 +78,10 @@ export function updateHUD(state) {
     "aria-label",
     `${Math.floor(remainingWhole / 60)} minutos y ${remainingWhole % 60} segundos restantes`,
   );
-  ui.timerProgress.style.transform = `scaleX(${remaining / GAME_DURATION})`;
+  ui.timerProgress.style.transform = `scaleX(${Math.max(0, remaining / duration)})`;
   ui.timerPanel.classList.toggle("is-danger", remaining <= 30);
   setText(ui.health, Math.ceil(player.health));
-  ui.healthProgress.style.transform = `scaleX(${player.health / 100})`;
+  ui.healthProgress.style.transform = `scaleX(${Math.max(0, player.health / (player.maxHealth || 100))})`;
   ui.healthPanel.classList.toggle("is-low", player.health <= 30);
   setText(
     ui.healthStatus,
@@ -105,14 +114,16 @@ export function updateHUD(state) {
   setText(ui.combo, `Combo ×${Math.max(1, combo)}`);
 }
 
-function createScoreEntry({ nickname, score, kills, elapsed, reason }) {
+function createScoreEntry({ nickname, score, kills, elapsed, reason, sector = 1, campaignComplete = false }) {
   return {
     id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
     name: nickname,
     score,
     kills,
-    time: Math.min(GAME_DURATION, Math.floor(elapsed)),
+    time: Math.floor(elapsed),
     result: reason,
+    sector,
+    campaign: campaignComplete,
     date: new Date().toISOString(),
   };
 }
@@ -129,13 +140,19 @@ function populateLeaderboard(scores, currentId, currentRank) {
       item.classList.add("is-current");
       if (currentRank > 5) item.dataset.rank = String(currentRank).padStart(2, "0");
     }
+    const cell = document.createElement("span");
+    cell.className = "player-cell";
     const name = document.createElement("span");
     name.className = "player-name";
     name.setAttribute("translate", "no");
     name.textContent = entry.name;
+    const sector = document.createElement("small");
+    sector.className = "player-sector";
+    sector.textContent = `S${String(entry.sector || 1).padStart(2, "0")}`;
+    cell.append(name, sector);
     const points = document.createElement("strong");
     points.textContent = numberFormat.format(entry.score);
-    item.append(name, points);
+    item.append(cell, points);
     fragment.append(item);
   });
   ui.leaderboard.append(fragment);
@@ -156,11 +173,19 @@ export function recordRun(run) {
   const rank = scores.findIndex((item) => item.id === entry.id) + 1;
   saveScores(scores);
 
-  const copy = {
-    victory: ["Misión cumplida", "Arena asegurada", `Los ${ENEMY_TOTAL} hostiles han sido neutralizados.`],
-    defeat: ["Unidad fuera de combate", "Tanque destruido", "La arena conserva tus datos. Ajusta la estrategia y vuelve a intentarlo."],
-    time: ["Tiempo agotado", "Fin de la ventana táctica", `Neutralizaste ${run.kills} de ${ENEMY_TOTAL} hostiles antes del cierre.`],
-  }[run.reason];
+  const sectorName = run.sectorName || `Sector ${String(run.sector || 1).padStart(2, "0")}`;
+  const enemyTotal = Math.max(1, run.enemyTotal || run.kills || 1);
+  const copy = run.campaignComplete
+    ? [
+      "Campaña completada",
+      "Protocolo asegurado",
+      `Has despejado los ${LEVEL_COUNT} sectores de TRIADA. Puntuación total: ${numberFormat.format(run.score)}.`,
+    ]
+    : {
+      victory: ["Misión cumplida", "Arena asegurada", `Los ${enemyTotal} hostiles del ${sectorName} han sido neutralizados.`],
+      defeat: ["Unidad fuera de combate", `${sectorName} perdido`, `Caíste en el ${sectorName}. Ajusta la estrategia y vuelve a intentarlo.`],
+      time: ["Tiempo agotado", `${sectorName} sin despejar`, `Neutralizaste ${run.kills} de ${enemyTotal} hostiles antes del cierre.`],
+    }[run.reason];
 
   setText(ui.resultEyebrow, copy[0]);
   setText(ui.resultTitle, copy[1]);
@@ -169,7 +194,7 @@ export function recordRun(run) {
   setText(ui.finalScore, numberFormat.format(run.score));
   setText(ui.previousScore, previousBest === null ? "—" : numberFormat.format(previousBest));
   setText(ui.comparisonScore, numberFormat.format(run.score));
-  setText(ui.statKills, `${run.kills}/${ENEMY_TOTAL}`);
+  setText(ui.statKills, `${run.kills}/${enemyTotal}`);
   setText(
     ui.statAccuracy,
     `${run.shots ? Math.min(100, Math.round((run.hits / run.shots) * 100)) : 0}%`,
@@ -229,6 +254,7 @@ function buildMinimapUnderlay() {
   }
 }
 buildMinimapUnderlay();
+onMapBuilt(buildMinimapUnderlay);
 
 function worldToMinimap(position) {
   return {

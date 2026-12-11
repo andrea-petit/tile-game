@@ -1,11 +1,13 @@
+import { LEVEL_COUNT } from "./levels.js";
+
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
 export const GAME_DURATION = 300;
-export const ENEMY_TOTAL = 9;
 export const STORAGE_SCORES = "triada.scores.v1";
 export const STORAGE_NAME = "triada.nickname";
 export const STORAGE_SOUND = "triada.sound";
+export const STORAGE_CAMPAIGN = "triada.campaign.v1";
 export const numberFormat = new Intl.NumberFormat("es-ES");
 export const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
@@ -71,17 +73,34 @@ export const ui = {
   leaderboard: $("#leaderboard"),
   quitDialog: $("#quit-dialog"),
   buffStrip: $("#buff-strip"),
+  sectorLabel: $("#hud-sector"),
+  sectorSelect: $("#sector-select"),
+  sectorSelectLabel: $("#sector-select-label"),
+  sectorBanner: $("#sector-banner"),
+  sectorBannerCode: $("#sector-banner-code"),
+  sectorBannerName: $("#sector-banner-name"),
+  sectorBannerMeta: $("#sector-banner-meta"),
+  sectorClear: $("#sector-clear"),
+  sectorClearEyebrow: $("#sector-clear-eyebrow"),
+  sectorClearTitle: $("#sector-clear-title"),
+  sectorClearStats: $("#sector-clear-stats"),
+  nextSectorButton: $("#next-sector-button"),
+  specEnemies: $("#spec-enemies"),
+  specDuration: $("#spec-duration"),
+  startButton: $("#start-button"),
 };
 
-// Los indicadores de hostiles se generan según el total real de la partida.
-const enemyPipContainer = $("#enemy-pips");
-if (enemyPipContainer) {
-  enemyPipContainer.replaceChildren(
-    ...Array.from({ length: ENEMY_TOTAL }, () => document.createElement("span")),
+// Los indicadores de hostiles se reconstruyen en cada sector.
+export function configureEnemyPips(count) {
+  const container = $("#enemy-pips");
+  if (!container) return;
+  container.replaceChildren(
+    ...Array.from({ length: count }, () => document.createElement("span")),
   );
-  ui.enemyPips = [...enemyPipContainer.children];
+  ui.enemyPips = [...container.children];
+  if (ui.enemyTotal) ui.enemyTotal.textContent = `/${count}`;
 }
-if (ui.enemyTotal) ui.enemyTotal.textContent = `/${ENEMY_TOTAL}`;
+ui.enemyPips = [];
 
 export function safeGet(key) {
   try {
@@ -109,9 +128,11 @@ export function loadScores() {
         id: String(entry.id || ""),
         name: entry.name.slice(0, 14),
         score: Math.max(0, Math.round(entry.score)),
-        kills: Math.max(0, Math.min(ENEMY_TOTAL, Number(entry.kills) || 0)),
+        kills: Math.max(0, Math.min(999, Number(entry.kills) || 0)),
         time: Math.max(0, Number(entry.time) || 0),
         result: String(entry.result || "defeat"),
+        sector: Math.max(1, Math.min(99, Number(entry.sector) || 1)),
+        campaign: Boolean(entry.campaign),
         date: String(entry.date || ""),
       }));
   } catch {
@@ -125,6 +146,25 @@ export function saveScores(scores) {
 
 export function bestScore() {
   return loadScores().reduce((best, entry) => Math.max(best, entry.score), 0);
+}
+
+// Progreso de campaña: cuántos sectores ha desbloqueado el piloto.
+export function loadCampaign() {
+  try {
+    const parsed = JSON.parse(safeGet(STORAGE_CAMPAIGN) || "{}");
+    const unlocked = Math.max(1, Math.min(LEVEL_COUNT, Number(parsed.unlocked) || 1));
+    const bestSector = Math.max(0, Math.min(LEVEL_COUNT, Number(parsed.bestSector) || 0));
+    return { unlocked, bestSector };
+  } catch {
+    return { unlocked: 1, bestSector: 0 };
+  }
+}
+
+export function saveCampaign(progress) {
+  safeSet(STORAGE_CAMPAIGN, JSON.stringify({
+    unlocked: Math.max(1, Math.min(LEVEL_COUNT, Number(progress.unlocked) || 1)),
+    bestSector: Math.max(0, Math.min(LEVEL_COUNT, Number(progress.bestSector) || 0)),
+  }));
 }
 
 export function formatTime(seconds) {

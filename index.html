@@ -6,9 +6,9 @@
     <meta name="theme-color" content="#060910" />
     <meta
       name="description"
-      content="TRIADA: arena 3D de tanques triangulares. Elimina a los hostiles, recoge poderes y sobrevive a una arena distinta en cada partida."
+      content="TRIADA: campaña 3D de tanques triangulares. Despeja cinco sectores con mapas y enemigos distintos, recoge poderes y sobrevive al Núcleo."
     />
-    <title>TRIADA — Arena 3D</title>
+    <title>TRIADA — Campaña 3D</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -50,17 +50,17 @@
               <span translate="no">TRIADA <small>// TANK PROTOCOL</small></span>
             </div>
 
-            <p class="eyebrow">Arena táctica · Sector 05</p>
+            <p class="eyebrow">Campaña táctica · 5 sectores</p>
             <h1 id="game-title">Domina<br /><span>la geometría.</span></h1>
             <p class="hero-description">
-              Pilota un tanque-nave triangular, utiliza los muros como cobertura y neutraliza a los
-              hostiles antes de que se agote el tiempo. Cada partida sortea posiciones, arquetipos
-              enemigos y drops de poder.
+              Pilota un tanque-nave triangular a través de cinco sectores. Cada uno cambia el mapa,
+              la dotación enemiga y el ritmo del combate. Despeja el sector para desbloquear el
+              siguiente y convertirte en piloto de élite.
             </p>
 
-            <ul class="mission-specs" aria-label="Condiciones de la misión">
-              <li><strong>09</strong><span>hostiles</span></li>
-              <li><strong>05:00</strong><span>minutos</span></li>
+            <ul class="mission-specs" aria-label="Condiciones del sector">
+              <li><strong id="spec-enemies">04</strong><span>hostiles</span></li>
+              <li><strong id="spec-duration">02:00</strong><span>tiempo</span></li>
               <li><strong>06</strong><span>poderes</span></li>
             </ul>
           </div>
@@ -70,6 +70,11 @@
             <p class="eyebrow">Identificación requerida</p>
             <h2 id="launch-title">Registro de piloto</h2>
             <p class="muted">Tu nickname identificará la puntuación en el ranking local.</p>
+
+            <div class="sector-picker">
+              <span id="sector-select-label" class="micro-label">Campaña · 1/5 sectores desbloqueados</span>
+              <div id="sector-select" class="sector-select" role="group" aria-label="Sector de inicio"></div>
+            </div>
 
             <form id="nickname-form" novalidate>
               <label for="nickname">Nickname</label>
@@ -92,7 +97,7 @@
               <p id="nickname-error" class="field-error" role="alert" aria-live="polite"></p>
 
               <button class="button button-primary button-full" type="submit">
-                <span>Iniciar misión</span>
+                <span id="start-button">Desplegar en sector 01</span>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="m9 5 7 7-7 7" />
                 </svg>
@@ -130,8 +135,9 @@
           </div>
 
           <div id="timer-panel" class="hud-panel timer-panel" role="timer" aria-label="Tiempo restante">
+            <span id="hud-sector" class="sector-hud">SECTOR 01/05 · INICIACIÓN</span>
             <span class="micro-label">Tiempo restante</span>
-            <strong id="game-timer">05:00</strong>
+            <strong id="game-timer">02:00</strong>
             <div class="timer-track" aria-hidden="true"><span id="timer-progress"></span></div>
           </div>
 
@@ -174,12 +180,12 @@
         <aside class="hud-panel hostile-panel" aria-label="Enemigos restantes">
           <div class="hostile-heading">
             <span class="micro-label">Hostiles</span>
-            <strong><span id="enemy-count">9</span><small id="enemy-total">/9</small></strong>
+            <strong><span id="enemy-count">4</span><small id="enemy-total">/4</small></strong>
           </div>
           <div id="enemy-pips" class="enemy-pips" aria-hidden="true">
-            <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
           </div>
-          <p id="hostile-status">Nueve señales activas</p>
+          <p id="hostile-status">Cuatro señales activas</p>
         </aside>
 
         <div id="event-feed" class="event-feed" aria-live="polite" aria-atomic="false"></div>
@@ -202,6 +208,23 @@
             <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4 45 41 24 33 3 41Z" /></svg>
             <span>Fuego</span>
           </button>
+        </div>
+      </section>
+
+      <div id="sector-banner" class="sector-banner" role="status" aria-live="polite" hidden>
+        <span id="sector-banner-code" class="sector-banner-code">SECTOR 01</span>
+        <strong id="sector-banner-name">Iniciación</strong>
+        <p id="sector-banner-meta">4 hostiles · 02:00</p>
+      </div>
+
+      <section id="sector-clear" class="screen modal-screen sector-clear-screen" aria-labelledby="sector-clear-title" hidden>
+        <div class="compact-modal sector-clear-card">
+          <p id="sector-clear-eyebrow" class="eyebrow">Sector 01 despejado</p>
+          <h2 id="sector-clear-title">Avanza al siguiente sector</h2>
+          <p id="sector-clear-stats" class="muted">+0 puntos · 0/0 hostiles · 00:00</p>
+          <div class="modal-actions">
+            <button id="next-sector-button" class="button button-primary" type="button">Siguiente sector</button>
+          </div>
         </div>
       </section>
 
@@ -244,7 +267,7 @@
               <p id="comparison-text" class="comparison-text" aria-live="polite"></p>
 
               <dl class="run-stats">
-                <div><dt>Hostiles</dt><dd id="stat-kills">0/9</dd></div>
+                <div><dt>Hostiles</dt><dd id="stat-kills">0/0</dd></div>
                 <div><dt>Precisión</dt><dd id="stat-accuracy">0%</dd></div>
                 <div><dt>Tiempo</dt><dd id="stat-time">00:00</dd></div>
               </dl>
@@ -257,7 +280,7 @@
           </div>
 
           <footer class="results-actions">
-            <button id="retry-button" class="button button-primary" type="button">Repetir misión</button>
+            <button id="retry-button" class="button button-primary" type="button">Reintentar sector</button>
             <button id="change-pilot-button" class="button button-ghost" type="button">Cambiar piloto</button>
           </footer>
         </div>
