@@ -4,22 +4,23 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { $, coarsePointer, mobileDevice, lowPowerDevice, MAX_PIXEL_RATIO } from "./core.js";
+import { $, coarsePointer, mobileDevice, lowPowerDevice, MAX_PIXEL_RATIO, ENEMY_TOTAL } from "./core.js";
 
 export const TILE = 2;
-export const COLS = 25;
-export const ROWS = 19;
+export const COLS = 37;
+export const ROWS = 27;
 export const HALF_W = (COLS * TILE) / 2;
 export const HALF_D = (ROWS * TILE) / 2;
-export const PLAYER_SPAWN = { col: 2, row: 16 };
-export const ENEMY_SPAWNS = [
-  { col: 2, row: 2 },
-  { col: 22, row: 2 },
-  { col: 12, row: 4 },
-  { col: 22, row: 16 },
-  { col: 2, row: 8 },
+export const ENEMY_COLORS = [
+  0xff496c,
+  0xff914d,
+  0xc472ff,
+  0xff5d9d,
+  0xffc44d,
+  0xff7a3d,
+  0x9dff6b,
+  0x6f8bff,
 ];
-export const ENEMY_COLORS = [0xff496c, 0xff914d, 0xc472ff, 0xff5d9d, 0xffc44d];
 
 function detectWebGL() {
   const canvas = document.createElement("canvas");
@@ -114,13 +115,13 @@ renderer.toneMappingExposure = 1;
 
 export const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x050810);
-scene.fog = new THREE.Fog(0x050810, 37, 82);
+scene.fog = new THREE.Fog(0x050810, 48, 108);
 
 export const camera = new THREE.PerspectiveCamera(
   42,
   window.innerWidth / window.innerHeight,
   0.1,
-  130,
+  190,
 );
 camera.position.set(12, 25, 25);
 
@@ -192,26 +193,27 @@ export function renderFrame() {
 
 scene.add(new THREE.HemisphereLight(0x91d9ff, 0x080912, 1.25));
 const keyLight = new THREE.DirectionalLight(0xd5edff, 2.7);
-keyLight.position.set(-12, 26, 14);
+keyLight.position.set(-18, 34, 20);
 keyLight.castShadow = !coarsePointer;
-keyLight.shadow.mapSize.set(1024, 1024);
-keyLight.shadow.camera.left = -29;
-keyLight.shadow.camera.right = 29;
-keyLight.shadow.camera.top = 29;
-keyLight.shadow.camera.bottom = -29;
+const shadowMapSize = lowPowerDevice ? 1024 : 2048;
+keyLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+keyLight.shadow.camera.left = -52;
+keyLight.shadow.camera.right = 52;
+keyLight.shadow.camera.top = 52;
+keyLight.shadow.camera.bottom = -52;
 keyLight.shadow.camera.near = 1;
-keyLight.shadow.camera.far = 75;
+keyLight.shadow.camera.far = 110;
 keyLight.shadow.normalBias = 0.025;
 keyLight.shadow.bias = -0.00025;
 scene.add(keyLight);
 
 // Las luces puntuales extra son caras por fragmento; en móviles se omiten.
 if (!mobileDevice) {
-  const cyanLight = new THREE.PointLight(0x28ddef, 48, 22, 2);
-  cyanLight.position.set(-16, 4, -4);
+  const cyanLight = new THREE.PointLight(0x28ddef, 56, 26, 2);
+  cyanLight.position.set(-24, 4, -8);
   scene.add(cyanLight);
-  const magentaLight = new THREE.PointLight(0xff3c78, 34, 20, 2);
-  magentaLight.position.set(16, 3, 5);
+  const magentaLight = new THREE.PointLight(0xff3c78, 42, 24, 2);
+  magentaLight.position.set(24, 3, 10);
   scene.add(magentaLight);
 }
 
@@ -228,18 +230,33 @@ for (let row = 0; row < ROWS; row += 1) {
     if (row === 0 || col === 0 || row === ROWS - 1 || col === COLS - 1) grid[row][col] = 1;
   }
 }
-wallRect(4, 3, 4, 1);
-wallRect(17, 3, 4, 1);
-wallRect(11, 2, 3, 1);
-wallRect(7, 6, 2, 3);
-wallRect(16, 6, 2, 3);
-wallRect(11, 7, 3, 2);
-wallRect(3, 10, 4, 1);
-wallRect(18, 10, 4, 1);
-wallRect(9, 12, 2, 2);
-wallRect(14, 12, 2, 2);
-wallRect(5, 15, 3, 1);
-wallRect(17, 15, 3, 1);
+// Arena ampliada (37 × 27 tiles): bloques distribuidos en simetría aproximada
+// para dejar pasillos amplios, cobertura central y varias rutas de flanqueo.
+wallRect(6, 4, 2, 4);
+wallRect(29, 4, 2, 4);
+wallRect(14, 4, 3, 1);
+wallRect(20, 4, 3, 1);
+wallRect(17, 6, 3, 2);
+wallRect(10, 8, 1, 4);
+wallRect(26, 8, 1, 4);
+wallRect(3, 9, 4, 1);
+wallRect(30, 9, 4, 1);
+wallRect(15, 10, 7, 1);
+wallRect(6, 13, 3, 1);
+wallRect(28, 13, 3, 1);
+wallRect(13, 13, 3, 2);
+wallRect(21, 13, 3, 2);
+wallRect(18, 14, 1, 4);
+wallRect(3, 17, 5, 1);
+wallRect(29, 17, 5, 1);
+wallRect(9, 19, 2, 3);
+wallRect(26, 19, 2, 3);
+wallRect(14, 19, 2, 1);
+wallRect(21, 19, 2, 1);
+wallRect(6, 23, 4, 1);
+wallRect(27, 23, 4, 1);
+wallRect(15, 22, 2, 2);
+wallRect(19, 22, 2, 2);
 
 export function tileCenter(col, row) {
   return new THREE.Vector3(
@@ -397,6 +414,60 @@ for (let row = 0; row < ROWS; row += 1) {
   }
 }
 
+// Un tile es válido para aparecer si tiene los 8 vecinos libres: así cualquier
+// nave (incluido el Coloso, radio 0.82) cabe sin quedar incrustada en un muro.
+const openSpawnTiles = floorCells.filter(({ col, row }) => {
+  for (let dr = -1; dr <= 1; dr += 1) {
+    for (let dc = -1; dc <= 1; dc += 1) {
+      if (isWallTile(col + dc, row + dr)) return false;
+    }
+  }
+  return true;
+});
+
+function tileDistance(a, b) {
+  return Math.hypot(a.col - b.col, a.row - b.row);
+}
+
+function shuffledOpenTiles() {
+  const tiles = openSpawnTiles.slice();
+  for (let i = tiles.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [tiles[i], tiles[j]] = [tiles[j], tiles[i]];
+  }
+  return tiles;
+}
+
+export function pickPlayerSpawn() {
+  return openSpawnTiles[Math.floor(Math.random() * openSpawnTiles.length)];
+}
+
+// Reparte los hostiles lejos del jugador y entre sí. La segunda pasada relaja
+// las distancias solo si el mapa no permitiera colocar a todos.
+export function pickEnemySpawns(count, playerTile, minSeparation = 6, playerClearance = 9) {
+  const candidates = shuffledOpenTiles();
+  const chosen = [];
+  for (const tile of candidates) {
+    if (chosen.length >= count) break;
+    if (playerTile && tileDistance(playerTile, tile) < playerClearance) continue;
+    if (chosen.some((other) => tileDistance(other, tile) < minSeparation)) continue;
+    chosen.push(tile);
+  }
+  if (chosen.length < count) {
+    for (const tile of candidates) {
+      if (chosen.length >= count) break;
+      if (chosen.includes(tile)) continue;
+      if (playerTile && tileDistance(playerTile, tile) < 3) continue;
+      chosen.push(tile);
+    }
+  }
+  return chosen;
+}
+
+export function randomOpenTile() {
+  return openSpawnTiles[Math.floor(Math.random() * openSpawnTiles.length)];
+}
+
 const floorMesh = new THREE.InstancedMesh(
   new THREE.BoxGeometry(TILE * 0.97, 0.28, TILE * 0.97),
   new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.24, roughness: 0.82 }),
@@ -475,7 +546,7 @@ basePlane.position.y = -0.31;
 basePlane.receiveShadow = true;
 scene.add(basePlane);
 
-function createSpawnPad(col, row, color) {
+function createSpawnPad(color) {
   const group = new THREE.Group();
   const fill = new THREE.Mesh(
     new THREE.CircleGeometry(1.15, 40),
@@ -497,14 +568,42 @@ function createSpawnPad(col, row, color) {
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.025;
   group.add(fill, ring);
-  group.position.copy(tileCenter(col, row));
+  group.visible = false;
+  group.userData.fillMaterial = fill.material;
+  group.userData.ringMaterial = ring.material;
   scene.add(group);
+  return group;
 }
-createSpawnPad(PLAYER_SPAWN.col, PLAYER_SPAWN.row, 0x55efff);
-ENEMY_SPAWNS.forEach((spawn, index) => createSpawnPad(spawn.col, spawn.row, ENEMY_COLORS[index]));
 
-const dustPositions = new Float32Array(330 * 3);
-for (let i = 0; i < 330; i += 1) {
+// Las balizas de aparición se reposicionan en cada partida según los spawns
+// aleatorios; así el suelo siempre señala dónde ha entrado cada nave.
+const playerPad = createSpawnPad(0x55efff);
+const enemyPads = Array.from({ length: ENEMY_TOTAL }, (_, index) => (
+  createSpawnPad(ENEMY_COLORS[index % ENEMY_COLORS.length])
+));
+
+export function updateSpawnPads(playerSpawn, enemySpawns, enemyColors = ENEMY_COLORS) {
+  if (playerSpawn) {
+    playerPad.position.copy(tileCenter(playerSpawn.col, playerSpawn.row));
+    playerPad.visible = true;
+  }
+  enemyPads.forEach((pad, index) => {
+    const spawn = enemySpawns[index];
+    if (!spawn) {
+      pad.visible = false;
+      return;
+    }
+    pad.position.copy(tileCenter(spawn.col, spawn.row));
+    const color = enemyColors[index] ?? ENEMY_COLORS[index % ENEMY_COLORS.length];
+    pad.userData.fillMaterial.color.set(color);
+    pad.userData.ringMaterial.color.set(color);
+    pad.visible = true;
+  });
+}
+
+const dustCount = lowPowerDevice ? 300 : 520;
+const dustPositions = new Float32Array(dustCount * 3);
+for (let i = 0; i < dustCount; i += 1) {
   dustPositions[i * 3] = (random() - 0.5) * COLS * TILE;
   dustPositions[i * 3 + 1] = 0.25 + random() * 3.5;
   dustPositions[i * 3 + 2] = (random() - 0.5) * ROWS * TILE;

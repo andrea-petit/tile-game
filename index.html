@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#060910" />
     <meta
       name="description"
-      content="TRIADA: arena 3D de tanques triangulares. Elimina a cinco enemigos antes de que terminen los cinco minutos."
+      content="TRIADA: arena 3D de tanques triangulares. Elimina a los hostiles, recoge poderes y sobrevive a una arena distinta en cada partida."
     />
     <title>TRIADA — Arena 3D</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
@@ -54,13 +54,14 @@
             <h1 id="game-title">Domina<br /><span>la geometría.</span></h1>
             <p class="hero-description">
               Pilota un tanque-nave triangular, utiliza los muros como cobertura y neutraliza a los
-              cinco hostiles antes de que se agote el tiempo.
+              hostiles antes de que se agote el tiempo. Cada partida sortea posiciones, arquetipos
+              enemigos y drops de poder.
             </p>
 
             <ul class="mission-specs" aria-label="Condiciones de la misión">
-              <li><strong>05</strong><span>enemigos</span></li>
+              <li><strong>07</strong><span>hostiles</span></li>
               <li><strong>05:00</strong><span>minutos</span></li>
-              <li><strong>01</strong><span>tanque</span></li>
+              <li><strong>06</strong><span>poderes</span></li>
             </ul>
           </div>
 
@@ -109,6 +110,7 @@
               <div><kbd>Q / E</kbd><span>Girar torreta</span></div>
               <div><kbd>Mouse</kbd><span>Apuntar · Clic dispara</span></div>
               <div><kbd>Espacio</kbd><span>Disparo con asistencia</span></div>
+              <div><kbd>Drops</kbd><span>Mejoras temporales</span></div>
               <div><kbd>P / Esc</kbd><span>Pausar</span></div>
             </div>
           </div>
@@ -165,15 +167,17 @@
             <div class="health-track" aria-hidden="true"><span id="health-progress"></span></div>
             <span class="micro-label health-status" id="health-status">Sistemas estables</span>
           </section>
+
+          <div id="buff-strip" class="buff-strip" aria-live="polite" aria-label="Poderes activos"></div>
         </div>
 
         <aside class="hud-panel hostile-panel" aria-label="Enemigos restantes">
           <div class="hostile-heading">
             <span class="micro-label">Hostiles</span>
-            <strong><span id="enemy-count">5</span><small>/5</small></strong>
+            <strong><span id="enemy-count">7</span><small id="enemy-total">/7</small></strong>
           </div>
           <div id="enemy-pips" class="enemy-pips" aria-hidden="true">
-            <span></span><span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
           </div>
           <p id="hostile-status">Cinco señales activas</p>
         </aside>
@@ -182,8 +186,8 @@
 
         <div class="minimap-panel">
           <div class="minimap-heading"><span>Mapa táctico</span><i></i><small>EN VIVO</small></div>
-          <canvas id="minimap" width="250" height="190" aria-label="Minimapa con la posición de aliados y enemigos"></canvas>
-          <div class="minimap-legend"><span><i class="ally-dot"></i>Tú</span><span><i class="enemy-dot"></i>Hostil</span></div>
+          <canvas id="minimap" width="250" height="190" aria-label="Minimapa con la posición de la nave, los hostiles y los poderes"></canvas>
+          <div class="minimap-legend"><span><i class="ally-dot"></i>Tú</span><span><i class="enemy-dot"></i>Hostil</span><span><i class="power-dot"></i>Poder</span></div>
         </div>
 
         <div class="desktop-hint" aria-hidden="true">
@@ -219,7 +223,7 @@
             <div>
               <p id="result-eyebrow" class="eyebrow">Misión cumplida</p>
               <h2 id="result-title" tabindex="-1">Arena asegurada</h2>
-              <p id="result-subtitle" class="muted">Los cinco hostiles han sido neutralizados.</p>
+              <p id="result-subtitle" class="muted">Todos los hostiles han sido neutralizados.</p>
             </div>
             <div id="result-rank" class="rank-badge"><small>Posición local</small><strong>#1</strong></div>
           </header>
@@ -240,7 +244,7 @@
               <p id="comparison-text" class="comparison-text" aria-live="polite"></p>
 
               <dl class="run-stats">
-                <div><dt>Hostiles</dt><dd id="stat-kills">0/5</dd></div>
+                <div><dt>Hostiles</dt><dd id="stat-kills">0/7</dd></div>
                 <div><dt>Precisión</dt><dd id="stat-accuracy">0%</dd></div>
                 <div><dt>Tiempo</dt><dd id="stat-time">00:00</dd></div>
               </dl>

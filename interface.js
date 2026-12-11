@@ -9,6 +9,7 @@ import {
   ui,
 } from "./core.js";
 import { COLS, ROWS, HALF_D, HALF_W, grid } from "./world.js";
+import { POWERUPS } from "./powerups.js";
 
 export function showEvent(text, danger = false) {
   const item = document.createElement("div");
@@ -17,6 +18,44 @@ export function showEvent(text, danger = false) {
   ui.eventFeed.append(item);
   while (ui.eventFeed.children.length > 3) ui.eventFeed.firstElementChild.remove();
   window.setTimeout(() => item.remove(), 2700);
+}
+
+let buffSignature = "";
+
+function renderBuffs(player) {
+  if (!ui.buffStrip) return;
+  const active = [];
+  for (const key of Object.keys(player?.buffs || {})) {
+    const remaining = player.buffs[key];
+    if (remaining <= 0) continue;
+    const powerup = POWERUPS[key];
+    if (powerup) active.push({ powerup, remaining });
+  }
+  // Solo se reconstruye el DOM cuando cambia el segundo visible de algún buff.
+  const signature = active
+    .map(({ powerup, remaining }) => `${powerup.id}:${Math.ceil(remaining)}`)
+    .join("|");
+  if (signature === buffSignature) return;
+  buffSignature = signature;
+
+  const fragment = document.createDocumentFragment();
+  for (const { powerup, remaining } of active) {
+    const chip = document.createElement("span");
+    chip.className = "buff-chip";
+    chip.style.setProperty(
+      "--buff-color",
+      `#${powerup.color.toString(16).padStart(6, "0")}`,
+    );
+    const dot = document.createElement("i");
+    dot.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span");
+    label.textContent = powerup.name;
+    const time = document.createElement("b");
+    time.textContent = `${Math.ceil(remaining)}s`;
+    chip.append(dot, label, time);
+    fragment.append(chip);
+  }
+  ui.buffStrip.replaceChildren(fragment);
 }
 
 export function updateHUD(state) {
@@ -45,6 +84,7 @@ export function updateHUD(state) {
           ? "Daño moderado"
           : "Sistemas estables",
   );
+  renderBuffs(player);
 
   let alive = 0;
   for (let index = 0; index < ui.enemyPips.length; index += 1) {
@@ -117,7 +157,7 @@ export function recordRun(run) {
   saveScores(scores);
 
   const copy = {
-    victory: ["Misión cumplida", "Arena asegurada", "Los cinco hostiles han sido neutralizados."],
+    victory: ["Misión cumplida", "Arena asegurada", `Los ${ENEMY_TOTAL} hostiles han sido neutralizados.`],
     defeat: ["Unidad fuera de combate", "Tanque destruido", "La arena conserva tus datos. Ajusta la estrategia y vuelve a intentarlo."],
     time: ["Tiempo agotado", "Fin de la ventana táctica", `Neutralizaste ${run.kills} de ${ENEMY_TOTAL} hostiles antes del cierre.`],
   }[run.reason];
@@ -197,10 +237,21 @@ function worldToMinimap(position) {
   };
 }
 
-export function drawMinimap(player, enemies, time = 0) {
+export function drawMinimap(player, enemies, time = 0, pickups = []) {
   const context = minimapContext;
   context.clearRect(0, 0, ui.minimap.width, ui.minimap.height);
   context.drawImage(minimapUnderlay, 0, 0);
+  pickups.forEach((pickup) => {
+    const point = worldToMinimap(pickup.visual.group.position);
+    context.save();
+    context.translate(point.x, point.y);
+    context.rotate(Math.PI / 4);
+    context.fillStyle = `#${pickup.config.color.toString(16).padStart(6, "0")}`;
+    context.globalAlpha = 0.55 + Math.sin(time * 4 + pickup.phase) * 0.35;
+    context.fillRect(-2.4, -2.4, 4.8, 4.8);
+    context.restore();
+  });
+  context.globalAlpha = 1;
   enemies.forEach((enemy) => {
     if (!enemy.alive) return;
     const point = worldToMinimap(enemy.group.position);

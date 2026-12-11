@@ -1,6 +1,6 @@
 # TRIADA // TANK PROTOCOL
 
-Arena táctica 3D para navegador: pilota un tanque-nave triangular, usa los muros como cobertura y neutraliza a **cinco enemigos** antes de que termine el cronómetro de **05:00**.
+Arena táctica 3D para navegador: pilota un tanque-nave triangular, usa los muros como cobertura y neutraliza a **siete hostiles** antes de que termine el cronómetro de **05:00**. Cada partida sortea las posiciones de inicio, los arquetipos enemigos y los drops de poder, así que no hay dos arenas iguales.
 
 El proyecto es 100 % estático: no tiene build, dependencias locales ni variables de entorno. Se puede publicar directamente en Vercel.
 
@@ -77,12 +77,19 @@ La partida se pausa automáticamente al cambiar de ventana o pestaña.
 
 ## Reglas y puntuación
 
-- Ganas al destruir los cinco tanques hostiles.
+- Ganas al destruir los siete tanques hostiles.
 - Pierdes si tu integridad llega a cero o si termina el tiempo.
 - Cada impacto suma **10 puntos**.
 - Cada baja suma **100 × combo**; el combo sube hasta ×5 y se mantiene encadenando bajas en un intervalo de ocho segundos.
 - Al vencer se añaden **5 puntos por segundo restante** y **2 puntos por cada punto de integridad**.
 - El ranking local guarda las 50 mejores partidas y muestra el top 5. También se comparan la puntuación final y la mejor marca anterior del mismo nickname.
+
+## Arena dinámica
+
+- **Spawns aleatorios:** el jugador y los siete hostiles aparecen cada partida en tiles libres distintos, separados entre sí y lejos de los muros. Las balizas del suelo se recolocan con ellos.
+- **Mapa ampliado:** 37 × 27 tiles (74 × 54 unidades), con más cobertura, pasillos y rutas de flanqueo que la versión anterior.
+- **Arquetipos enemigos:** cada partida elige siete naves distintas entre ocho modelos. El *Interceptor* es rápido y orbita; el *Fustigador* es equilibrado; el *Gemelo* dispara ráfagas dobles; el *Cañón* lanza proyectiles lentos y muy dañinos; el *Francotirador* mantiene distancia con tiros veloces; la *Metralla* dispara abanicos de cuatro; el *Enjambre* hostiga con fuego rápido; el *Coloso* acumula vida y ráfagas de tres. Los francotiradores y cañones anticipan tu movimiento, y cada nave recibe una pequeña variación aleatoria de vida y velocidad.
+- **Drops de poder:** caen en puntos aleatorios del mapa a intervalos aleatorios (y algunos hostiles los sueltan al morir). Hay seis tipos: **Reparación** (+35 integridad), **Cadencia** (disparo rápido), **Sobrecarga** (doble daño), **Triple disparo**, **Escudo** (absorbe 60 de daño) y **Turbo** (movimiento acelerado). Los drops temporales aparecen en el HUD y en el minimapa, y caducan a los 22 segundos.
 
 ## Solución de problemas de WebGL
 
@@ -107,7 +114,7 @@ El error no lo provoca Vercel: es una limitación del navegador, del sistema ope
 - HTML5, CSS3 y JavaScript con módulos ES.
 - Three.js `0.162.0` cargado desde jsDelivr. Esta versión se eligió porque mantiene el renderizado de respaldo con WebGL 1; usa WebGL 2 cuando está disponible.
 - Postprocesado con bloom en WebGL 2; en WebGL 1 se usa renderizado directo para mantener la compatibilidad y el rendimiento. Iluminación PBR, sombras, partículas y ondas de choque en ambos modos.
-- Arena de 25 × 19 tiles, colisiones circulares, línea de visión y pathfinding A*.
+- Arena de 37 × 27 tiles, colisiones circulares, línea de visión y pathfinding A*.
 - Audio sintetizado con Web Audio API, sin archivos externos.
 - Persistencia con `localStorage`; no se envían datos a ningún servidor.
 
@@ -118,10 +125,12 @@ index.html       Interfaz, HUD, menús, controles y pantalla de diagnóstico Web
 styles.css       Diseño responsive y accesibilidad
 game.js          Entrada, eventos, cámara y bucle principal
 core.js          Configuración, almacenamiento y referencias de UI
-world.js         Escena, arena, tiles, luces, renderizador y pathfinding
+world.js         Escena, arena, tiles, luces, spawns aleatorios y pathfinding
 actors.js        Tanques y proyectiles
-effects.js       Modelos, partículas y efectos visuales
-simulation.js    Combate, enemigos, daño y puntuación
+enemies.js       Arquetipos de nave hostil y sorteo de la formación
+powerups.js      Catálogo y pesos de los drops de poder
+effects.js       Modelos, partículas, escudos, pickups y efectos visuales
+simulation.js    Combate, enemigos, drops, daño y puntuación
 interface.js     HUD, minimapa, resultados y ranking
 audio.js         Efectos de sonido sintetizados
 favicon.svg      Icono del sitio

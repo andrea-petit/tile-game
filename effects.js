@@ -196,6 +196,7 @@ barrelGeometry.rotateX(Math.PI / 2);
 const engineGeometry = new THREE.SphereGeometry(0.13, 10, 8);
 const muzzleGeometry = new THREE.SphereGeometry(0.13, 8, 8);
 const hoverRingGeometry = new THREE.RingGeometry(0.57, 0.67, 40);
+const shieldGeometry = new THREE.SphereGeometry(1, 20, 14);
 const barrelMaterial = new THREE.MeshStandardMaterial({
   color: 0x17232d,
   metalness: 0.9,
@@ -302,6 +303,20 @@ export function createHoverTank(color, isEnemy = false) {
   hoverRing.position.y = 0.17;
   group.add(hoverRing);
 
+  const shieldMaterial = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.18,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const shield = new THREE.Mesh(shieldGeometry, shieldMaterial);
+  shield.position.y = 0.85;
+  shield.scale.setScalar(1.6);
+  shield.visible = false;
+  group.add(shield);
+
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 2.8), shadowMaterial);
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.035;
@@ -321,6 +336,8 @@ export function createHoverTank(color, isEnemy = false) {
     engineMaterial,
     hoverRing,
     hoverMaterial,
+    shield,
+    shieldMaterial,
     shadow,
   };
 }
@@ -334,6 +351,7 @@ export function disposeTank(tank) {
   tank.muzzleMaterial.dispose();
   tank.engineMaterial.dispose();
   tank.hoverMaterial.dispose();
+  tank.shieldMaterial?.dispose();
   tank.shadow.geometry.dispose();
   tank.barMaterial?.dispose();
   tank.barBackMaterial?.dispose();
@@ -342,3 +360,63 @@ export function disposeTank(tank) {
 export const bulletGeometry = new THREE.SphereGeometry(1, 9, 7);
 export const playerBulletMaterial = new THREE.MeshBasicMaterial({ color: 0x9dffff });
 export const enemyBulletMaterial = new THREE.MeshBasicMaterial({ color: 0xff6688 });
+
+// Los proyectiles enemigos se tiñen según el arquetipo. El material se cachea
+// por color para no crear uno nuevo por disparo.
+const enemyBulletMaterials = new Map();
+export function enemyBulletMaterialFor(color) {
+  let material = enemyBulletMaterials.get(color);
+  if (!material) {
+    material = new THREE.MeshBasicMaterial({ color });
+    enemyBulletMaterials.set(color, material);
+  }
+  return material;
+}
+
+// Drops de poder: un octaedro giratorio, un anillo en el suelo y un haz tenue.
+const pickupCoreGeometry = new THREE.OctahedronGeometry(0.4, 0);
+const pickupRingGeometry = new THREE.RingGeometry(0.55, 0.7, 6);
+const pickupBeamGeometry = new THREE.CylinderGeometry(0.13, 0.02, 2.6, 8, 1, true);
+const pickupCoreMaterials = new Map();
+
+function pickupCoreMaterial(color) {
+  let material = pickupCoreMaterials.get(color);
+  if (!material) {
+    material = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    pickupCoreMaterials.set(color, material);
+  }
+  return material;
+}
+
+export function createPickupMesh(color) {
+  const group = new THREE.Group();
+  const core = new THREE.Mesh(pickupCoreGeometry, pickupCoreMaterial(color));
+  core.position.y = 1.05;
+  const ringMaterial = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.5,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const ring = new THREE.Mesh(pickupRingGeometry, ringMaterial);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.05;
+  const beam = new THREE.Mesh(pickupBeamGeometry, ringMaterial);
+  beam.position.y = 1.3;
+  group.add(core, ring, beam);
+  scene.add(group);
+  return { group, core, ring };
+}
+
+export function disposePickupMesh(pickup) {
+  scene.remove(pickup.group);
+  pickup.ring.material.dispose();
+}

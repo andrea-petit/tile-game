@@ -1,17 +1,25 @@
 import * as THREE from "three";
 import { ENEMY_TOTAL, GAME_DURATION, numberFormat, ui, reducedMotion } from "./core.js";
 import {
-  ENEMY_SPAWNS,
   findPath,
   hasLineOfSight,
   isSolidWorld,
   lerpAngle,
   moveCircle,
+  pickEnemySpawns,
+  pickPlayerSpawn,
+  randomOpenTile,
+  tileCenter,
+  updateSpawnPads,
   worldToTile,
 } from "./world.js";
 import { createBullet, createEnemy, createPlayer } from "./actors.js";
+import { pickEnemyProfiles } from "./enemies.js";
+import { randomPowerup } from "./powerups.js";
 import {
   clearShockwaves,
+  createPickupMesh,
+  disposePickupMesh,
   disposeTank,
   particles,
   spawnShockwave,
@@ -21,6 +29,9 @@ import { scene } from "./world.js";
 import { showEvent } from "./interface.js";
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const PICKUP_LIFETIME = 22;
+const MAX_PICKUPS = 3;
+const SHIELD_HEALTH = 60;
 
 // Vectores reutilizables: evita cientos de asignaciones por frame y las pausas de GC.
 const _toPlayer = new THREE.Vector3();
@@ -32,6 +43,7 @@ const _waypoint = new THREE.Vector3();
 const _move = new THREE.Vector3();
 const _aim = new THREE.Vector3();
 const _shotTarget = new THREE.Vector3();
+const _shotDirection = new THREE.Vector3();
 const _shotPosition = new THREE.Vector3();
 
 export class Simulation {
@@ -41,6 +53,7 @@ export class Simulation {
     this.player = null;
     this.enemies = [];
     this.bullets = [];
+    this.pickups = [];
     this.active = false;
     this.elapsed = 0;
     this.score = 0;
@@ -51,6 +64,7 @@ export class Simulation {
     this.comboTimer = 0;
     this.shake = 0;
     this.lastCountdownSecond = 6;
+    this.pickupTimer = 0;
   }
 
   clear() {
@@ -60,14 +74,25 @@ export class Simulation {
     this.enemies = [];
     this.bullets.forEach((bullet) => scene.remove(bullet.mesh));
     this.bullets = [];
+    this.pickups.forEach((pickup) => disposePickupMesh(pickup.visual));
+    this.pickups = [];
     clearShockwaves();
     particles.clear();
   }
 
   reset() {
     this.clear();
-    this.player = createPlayer();
-    this.enemies = ENEMY_SPAWNS.map((spawn, index) => createEnemy(spawn, index));
+    // Cada partida sortea posiciones y arquetipos: no hay dos arenas iguales.
+    const playerSpawn = pickPlayerSpawn();
+    const enemySpawns = pickEnemySpawns(ENEMY_TOTAL, playerSpawn);
+    const profiles = pickEnemyProfiles(ENEMY_TOTAL);
+    this.player = createPlayer(playerSpawn);
+    this.enemies = enemySpawns.map((spawn, index) => createEnemy(spawn, index, profiles[index]));
+    updateSpawnPads(
+      playerSpawn,
+      enemySpawns,
+      profiles.map((profile) => profile.color),
+    );
     this.elapsed = 0;
     this.score = 0;
     this.kills = 0;
@@ -77,6 +102,7 @@ export class Simulation {
     this.comboTimer = 0;
     this.shake = 0;
     this.lastCountdownSecond = 6;
+    this.pickupTimer = 5 + Math.random() * 5;
     this.active = true;
   }
 
@@ -127,18 +153,27 @@ export class Simulation {
   firePlayer() {
     const player = this.player;
     if (!player?.alive || player.fireCooldown > 0 || !this.active) return;
-    const direction = _direction.set(
-      Math.sin(player.heading),
-      0,
-      Math.cos(player.heading),
-    ).applyAxisAngle(Y_AXIS, (Math.random() - 0.5) * 0.018);
-    const position = _shotPosition.copy(player.group.position).addScaledVector(direction, 1.48);
-    position.y = 0.94;
-    this.bullets.push(createBullet("player", position, direction, 24, 20));
-    player.fireCooldown = 0.21;
+    const buffs = player.buffs;
+    const triple = buffs.triple > 0;
+    const empowered = buffs.power > 0;
+    const angles = triple ? [-0.17, 0, 0.17] : [0];
+    const damage = empowered ? 40 : 20;
+    const bulletScale = empowered ? 1.32 : 1;
+    for (const offset of angles) {
+      const angle = player.heading + offset;
+      const direction = _direction
+        .set(Math.sin(angle), 0, Math.cos(angle))
+        .applyAxisAngle(Y_AXIS, (Math.random() - 0.5) * 0.018);
+      const position = _shotPosition.copy(player.group.position).addScaledVector(direction, 1.48);
+      position.y = 0.94;
+      this.bullets.push(createBullet("player", position, direction, 24, damage, {
+        scale: bulletScale,
+      }));
+    }
+    player.fireCooldown = buffs.rapid > 0 ? 0.115 : 0.21;
     player.recoil = 0.13;
-    this.shots += 1;
-    particles.spawn(position, 0x8dffff, 4, 1.4);
+    this.shots += angles.length;
+    particles.spawn(_shotPosition, empowered ? 0xffd27a : 0x8dffff, 4, 1.4);
     this.shake = Math.max(this.shake, 0.055);
     this.sound.shoot();
   }
@@ -146,22 +181,34 @@ export class Simulation {
   fireEnemy(enemy) {
     const player = this.player;
     if (!player?.alive) return;
+    const profile = enemy.profile;
     const from = enemy.group.position;
     const distance = from.distanceTo(player.group.position);
-    const target = _shotTarget.copy(player.group.position).addScaledVector(player.velocity, 0.22);
-    const direction = target.sub(from).setY(0).normalize();
-    const spread = 0.035 + distance * 0.0035;
-    direction.applyAxisAngle(Y_AXIS, (Math.random() - 0.5) * spread);
-    const position = _shotPosition.copy(from).addScaledVector(direction, 1.42);
+    // Predicción de movimiento proporcional al tiempo de vuelo del proyectil.
+    const lead = Math.min(distance / profile.bulletSpeed, 0.6) * 0.85;
+    const target = _shotTarget.copy(player.group.position).addScaledVector(player.velocity, lead);
+    const direction = _shotDirection.copy(target).sub(from).setY(0);
+    if (direction.lengthSq() < 0.0001) direction.set(0, 0, 1);
+    direction.normalize();
+    direction.applyAxisAngle(Y_AXIS, (Math.random() - 0.5) * profile.spread);
+    const position = _shotPosition.copy(from).addScaledVector(direction, 1.42 * profile.scale);
     position.y = 0.92;
-    this.bullets.push(createBullet("enemy", position, direction, 10.8, 11));
-    particles.spawn(position, enemy.color, 3, 0.9);
+    this.bullets.push(createBullet(
+      "enemy",
+      position,
+      direction,
+      profile.bulletSpeed,
+      profile.damage,
+      { scale: profile.bulletScale, color: profile.color },
+    ));
+    particles.spawn(position, profile.color, 3, 0.9);
     this.sound.enemyShoot();
   }
 
   destroyEnemy(enemy) {
     if (!enemy.alive) return;
     enemy.alive = false;
+    enemy.burstLeft = 0;
     enemy.group.visible = false;
     this.kills += 1;
     this.combo = this.comboTimer > 0 ? Math.min(this.combo + 1, 5) : 1;
@@ -175,7 +222,11 @@ export class Simulation {
     spawnShockwave(enemy.group.position, enemy.color, 3.7);
     this.shake = Math.max(this.shake, 0.58);
     this.sound.explosion();
-    showEvent(`Hostil 0${enemy.index + 1} neutralizado · +${numberFormat.format(points)}`);
+    showEvent(
+      `Hostil ${String(enemy.index + 1).padStart(2, "0")} · ${enemy.profile.name} · +${numberFormat.format(points)}`,
+    );
+    // Algunos hostiles sueltan un poder al caer.
+    if (Math.random() < 0.22) this.spawnPickup(enemy.group.position);
     if (this.kills === ENEMY_TOTAL) this.finish("victory");
   }
 
@@ -197,7 +248,28 @@ export class Simulation {
   damagePlayer(amount) {
     const player = this.player;
     if (!player?.alive || player.invulnerable > 0 || !this.active) return;
-    player.health = Math.max(0, player.health - amount);
+    let remaining = amount;
+
+    // El escudo absorbe daño antes de tocar la integridad.
+    if (player.buffs.shield > 0 && player.shieldHealth > 0) {
+      const absorbed = Math.min(remaining, player.shieldHealth);
+      player.shieldHealth -= absorbed;
+      remaining -= absorbed;
+      player.invulnerable = 0.2;
+      player.flash = 0.08;
+      const shieldHit = player.group.position.clone();
+      shieldHit.y = 0.9;
+      particles.spawn(shieldHit, 0x55efff, 10, 2.6);
+      spawnShockwave(player.group.position, 0x55efff, 1.5);
+      this.sound.hit();
+      if (player.shieldHealth <= 0.5) {
+        player.shieldHealth = 0;
+        player.buffs.shield = 0;
+      }
+      if (remaining <= 0) return;
+    }
+
+    player.health = Math.max(0, player.health - remaining);
     player.invulnerable = 0.34;
     player.flash = 0.11;
     this.shake = Math.max(this.shake, 0.38);
@@ -253,7 +325,8 @@ export class Simulation {
           if (!enemy.alive) continue;
           const dx = position.x - enemy.group.position.x;
           const dz = position.z - enemy.group.position.z;
-          if (dx * dx + dz * dz < 0.82 * 0.82) {
+          const hitRadius = bullet.radius + enemy.radius * 0.18;
+          if (dx * dx + dz * dz < hitRadius * hitRadius) {
             this.damageEnemy(enemy, bullet.damage);
             this.removeBullet(i);
             impacted = true;
@@ -265,7 +338,8 @@ export class Simulation {
       } else if (this.player?.alive) {
         const dx = position.x - this.player.group.position.x;
         const dz = position.z - this.player.group.position.z;
-        if (dx * dx + dz * dz < 0.76 * 0.76) {
+        const hitRadius = bullet.radius + 0.05;
+        if (dx * dx + dz * dz < hitRadius * hitRadius) {
           this.damagePlayer(bullet.damage);
           this.removeBullet(i);
           if (!this.active) return;
@@ -284,6 +358,105 @@ export class Simulation {
     }
   }
 
+  spawnPickup(position = null) {
+    const config = randomPowerup();
+    let point;
+    if (position) {
+      point = position.clone();
+      point.y = 0;
+    } else {
+      const tile = randomOpenTile();
+      point = tileCenter(tile.col, tile.row);
+      point.x += (Math.random() - 0.5) * 0.7;
+      point.z += (Math.random() - 0.5) * 0.7;
+    }
+    const visual = createPickupMesh(config.color);
+    visual.group.position.copy(point);
+    visual.group.rotation.y = Math.random() * Math.PI * 2;
+    this.pickups.push({
+      config,
+      visual,
+      life: PICKUP_LIFETIME,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+
+  spawnRandomPickup() {
+    const playerPosition = this.player?.group.position;
+    for (let attempt = 0; attempt < 24; attempt += 1) {
+      const tile = randomOpenTile();
+      const point = tileCenter(tile.col, tile.row);
+      if (playerPosition && point.distanceToSquared(playerPosition) < 49) continue;
+      if (this.pickups.some((pickup) => (
+        pickup.visual.group.position.distanceToSquared(point) < 25
+      ))) continue;
+      this.spawnPickup(point);
+      return;
+    }
+    this.spawnPickup();
+  }
+
+  removePickup(index) {
+    disposePickupMesh(this.pickups[index].visual);
+    this.pickups.splice(index, 1);
+  }
+
+  collectPickup(pickup) {
+    const player = this.player;
+    const config = pickup.config;
+    if (config.id === "heal") {
+      const before = player.health;
+      player.health = Math.min(player.maxHealth, player.health + config.amount);
+      if (player.health === before) this.score += 25;
+    } else {
+      player.buffs[config.id] = Math.max(player.buffs[config.id] || 0, config.duration);
+      if (config.id === "shield") player.shieldHealth = SHIELD_HEALTH;
+    }
+    const position = pickup.visual.group.position.clone();
+    position.y = 0.9;
+    particles.spawn(position, config.color, 18, 3.6);
+    spawnShockwave(position, config.color, 2.2);
+    this.sound.pickup();
+    showEvent(
+      config.id === "heal"
+        ? `Poder · ${config.name} · +${config.amount} integridad`
+        : `Poder · ${config.name} · ${config.duration}s`,
+    );
+  }
+
+  updatePickups(dt, time) {
+    this.pickupTimer -= dt;
+    if (this.pickupTimer <= 0) {
+      this.pickupTimer = 6 + Math.random() * 7;
+      if (this.pickups.length < MAX_PICKUPS) this.spawnRandomPickup();
+    }
+
+    for (let i = this.pickups.length - 1; i >= 0; i -= 1) {
+      const pickup = this.pickups[i];
+      pickup.life -= dt;
+      if (pickup.life <= 0) {
+        this.removePickup(i);
+        continue;
+      }
+      const { group, core, ring } = pickup.visual;
+      group.rotation.y += dt * 1.5;
+      core.position.y = 1.05 + Math.sin(time * 2.4 + pickup.phase) * 0.16;
+      core.rotation.x += dt * 0.9;
+      ring.material.opacity = 0.3 + Math.sin(time * 3 + pickup.phase) * 0.14;
+      // Parpadeo de aviso cuando está a punto de desaparecer.
+      group.visible = pickup.life > 4 || Math.sin(time * 16 + pickup.phase) > -0.25;
+
+      const player = this.player;
+      if (!player?.alive) continue;
+      const dx = group.position.x - player.group.position.x;
+      const dz = group.position.z - player.group.position.z;
+      if (dx * dx + dz * dz < 1.3 * 1.3) {
+        this.collectPickup(pickup);
+        this.removePickup(i);
+      }
+    }
+  }
+
   updatePlayer(dt, time, input) {
     const player = this.player;
     if (!player?.alive) return;
@@ -291,6 +464,19 @@ export class Simulation {
     player.invulnerable -= dt;
     player.flash = Math.max(0, player.flash - dt);
     player.recoil = THREE.MathUtils.damp(player.recoil, 0, 15, dt);
+    for (const key of Object.keys(player.buffs)) {
+      if (player.buffs[key] > 0) player.buffs[key] = Math.max(0, player.buffs[key] - dt);
+    }
+    if (player.shieldHealth > 0 && player.buffs.shield <= 0) player.shieldHealth = 0;
+
+    const shieldActive = player.buffs.shield > 0 && player.shieldHealth > 0;
+    player.shield.visible = shieldActive;
+    if (shieldActive) {
+      const ratio = Math.max(0, player.shieldHealth / SHIELD_HEALTH);
+      player.shieldMaterial.opacity = 0.1 + ratio * 0.16 + Math.sin(time * 6) * 0.03;
+      player.shield.rotation.y += dt * 0.7;
+      player.shield.scale.setScalar(1.55 + Math.sin(time * 4) * 0.04);
+    }
 
     let moveX = (input.keys.has("KeyD") ? 1 : 0)
       - (input.keys.has("KeyA") ? 1 : 0)
@@ -305,8 +491,9 @@ export class Simulation {
     }
     const move = _move.set(moveX, 0, moveZ);
     const responsiveness = 1 - Math.exp(-11 * dt);
-    player.velocity.x = THREE.MathUtils.lerp(player.velocity.x, moveX * 6.4, responsiveness);
-    player.velocity.z = THREE.MathUtils.lerp(player.velocity.z, moveZ * 6.4, responsiveness);
+    const maxSpeed = 6.4 * (player.buffs.speed > 0 ? 1.4 : 1);
+    player.velocity.x = THREE.MathUtils.lerp(player.velocity.x, moveX * maxSpeed, responsiveness);
+    player.velocity.z = THREE.MathUtils.lerp(player.velocity.z, moveZ * maxSpeed, responsiveness);
     const collided = moveCircle(
       player.group.position,
       player.velocity.x * dt,
@@ -386,6 +573,7 @@ export class Simulation {
 
     for (const enemy of this.enemies) {
       if (!enemy.alive) continue;
+      const profile = enemy.profile;
       enemy.fireCooldown -= dt;
       enemy.pathTimer -= dt;
       enemy.losTimer -= dt;
@@ -398,7 +586,7 @@ export class Simulation {
       else _direction.set(0, 0, 0);
 
       // El LOS marcha por la rejilla: basta con refrescarlo unas pocas veces por segundo.
-      if (distance >= 17) {
+      if (distance >= profile.vision) {
         enemy.los = false;
       } else if (enemy.losTimer <= 0) {
         enemy.los = hasLineOfSight(position, playerPosition);
@@ -406,8 +594,11 @@ export class Simulation {
       }
       _desired.set(0, 0, 0);
 
-      if (enemy.los && distance < 15) {
-        const radial = distance > 8 ? 1 : distance < 4.6 ? -0.8 : 0;
+      if (enemy.los && distance < profile.vision) {
+        // Cada arquetipo mantiene su distancia ideal: francotiradores se alejan,
+        // la metralla se pega al jugador y los interceptores orbitan.
+        const keep = profile.preferredDistance;
+        const radial = distance > keep + 1.6 ? 1 : distance < keep - 1.6 ? -0.85 : 0;
         _strafe.set(-_direction.z, 0, _direction.x).multiplyScalar(enemy.strafe * 0.72);
         _desired.addScaledVector(_direction, radial).add(_strafe);
         enemy.pathTimer = 0;
@@ -429,8 +620,12 @@ export class Simulation {
         if (other === enemy || !other.alive) continue;
         _away.copy(position).sub(other.group.position).setY(0);
         const separation = _away.length();
-        if (separation > 0.001 && separation < 1.65) {
-          _desired.addScaledVector(_away.multiplyScalar(1 / separation), (1.65 - separation) * 0.8);
+        const personalSpace = 1.4 + (enemy.radius + other.radius) * 0.4;
+        if (separation > 0.001 && separation < personalSpace) {
+          _desired.addScaledVector(
+            _away.multiplyScalar(1 / separation),
+            (personalSpace - separation) * 0.8,
+          );
         }
       }
 
@@ -464,9 +659,23 @@ export class Simulation {
       enemy.engineA.scale.z = enemy.engineB.scale.z = 1.6 + Math.sin(time * 15 + enemy.index) * 0.28;
       enemy.bodyMaterial.emissiveIntensity = enemy.flash > 0 ? 1.3 : 0.12;
 
-      if (enemy.los && distance < 14 && enemy.fireCooldown <= 0 && player.alive) {
-        this.fireEnemy(enemy);
-        enemy.fireCooldown = 1.7 + Math.random() * 1.15 + (distance > 10 ? 0.35 : 0);
+      if (!player.alive) continue;
+      if (enemy.burstLeft > 0) {
+        // Ráfagas: los proyectiles salen espaciados y luego llega la recarga.
+        enemy.burstTimer -= dt;
+        if (enemy.burstTimer <= 0) {
+          this.fireEnemy(enemy);
+          enemy.burstLeft -= 1;
+          if (enemy.burstLeft > 0) {
+            enemy.burstTimer = profile.burstGap;
+          } else {
+            enemy.fireCooldown = profile.cooldownMin
+              + Math.random() * (profile.cooldownMax - profile.cooldownMin);
+          }
+        }
+      } else if (enemy.los && distance < profile.range && enemy.fireCooldown <= 0) {
+        enemy.burstLeft = profile.burst;
+        enemy.burstTimer = 0;
       }
     }
   }
@@ -496,6 +705,7 @@ export class Simulation {
       particles.update(dt);
       return;
     }
+    this.updatePickups(dt, time);
     this.updateBullets(dt);
     updateShockwaves(dt);
     particles.update(dt);
@@ -510,6 +720,10 @@ export class Simulation {
       if (!enemy.alive) return;
       enemy.body.position.y = 0.88 + Math.sin(time * 2.2 + index) * 0.05;
       if (menu) enemy.group.rotation.y -= dt * (0.07 + index * 0.008);
+    });
+    this.pickups.forEach((pickup) => {
+      pickup.visual.group.rotation.y += dt * 1.2;
+      pickup.visual.core.position.y = 1.05 + Math.sin(time * 2.2 + pickup.phase) * 0.14;
     });
     updateShockwaves(dt);
     particles.update(dt);

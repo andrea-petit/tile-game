@@ -40,8 +40,8 @@ const ZERO = new THREE.Vector3(0, 0, 0);
 const camDesired = new THREE.Vector3();
 const camLead = new THREE.Vector3();
 const camTargetVec = new THREE.Vector3();
-const CAM_OFFSET_PORTRAIT = new THREE.Vector3(0, 29, 22);
-const CAM_OFFSET_LANDSCAPE = new THREE.Vector3(0, 23, 17);
+const CAM_OFFSET_PORTRAIT = new THREE.Vector3(0, 34, 26);
+const CAM_OFFSET_LANDSCAPE = new THREE.Vector3(0, 27, 21);
 let canvasRect = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
 
 const input = {
@@ -102,7 +102,7 @@ function handleFinish(reason) {
     reason,
   });
   refreshHUD();
-  drawMinimap(simulation.player, simulation.enemies);
+  drawMinimap(simulation.player, simulation.enemies, 0, simulation.pickups);
   ui.results.hidden = false;
   window.setTimeout(() => ui.resultTitle.focus({ preventScroll: true }), 80);
 }
@@ -128,7 +128,7 @@ function startGame(playerName) {
   setText(ui.hudBest, numberFormat.format(runBest));
   ui.eventFeed.replaceChildren();
   refreshHUD();
-  drawMinimap(simulation.player, simulation.enemies);
+  drawMinimap(simulation.player, simulation.enemies, 0, simulation.pickups);
 }
 
 function updateMenuBest() {
@@ -426,7 +426,7 @@ renderer.setAnimationLoop(() => {
     }
     minimapAccumulator -= dt;
     if (minimapAccumulator <= 0) {
-      drawMinimap(simulation.player, simulation.enemies, time);
+      drawMinimap(simulation.player, simulation.enemies, time, simulation.pickups);
       minimapAccumulator = 1 / 15;
     }
   } else if (gameState === "menu") {

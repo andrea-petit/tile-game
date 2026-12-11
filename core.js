@@ -2,7 +2,7 @@ export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
 export const GAME_DURATION = 300;
-export const ENEMY_TOTAL = 5;
+export const ENEMY_TOTAL = 7;
 export const STORAGE_SCORES = "triada.scores.v1";
 export const STORAGE_NAME = "triada.nickname";
 export const STORAGE_SOUND = "triada.sound";
@@ -50,6 +50,7 @@ export const ui = {
   healthStatus: $("#health-status"),
   enemyCount: $("#enemy-count"),
   enemyPips: $$("#enemy-pips span"),
+  enemyTotal: $("#enemy-total"),
   hostileStatus: $("#hostile-status"),
   eventFeed: $("#event-feed"),
   minimap: $("#minimap"),
@@ -69,7 +70,18 @@ export const ui = {
   statTime: $("#stat-time"),
   leaderboard: $("#leaderboard"),
   quitDialog: $("#quit-dialog"),
+  buffStrip: $("#buff-strip"),
 };
+
+// Los indicadores de hostiles se generan según el total real de la partida.
+const enemyPipContainer = $("#enemy-pips");
+if (enemyPipContainer) {
+  enemyPipContainer.replaceChildren(
+    ...Array.from({ length: ENEMY_TOTAL }, () => document.createElement("span")),
+  );
+  ui.enemyPips = [...enemyPipContainer.children];
+}
+if (ui.enemyTotal) ui.enemyTotal.textContent = `/${ENEMY_TOTAL}`;
 
 export function safeGet(key) {
   try {

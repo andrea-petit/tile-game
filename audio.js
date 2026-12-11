@@ -73,6 +73,10 @@ export class SoundSystem {
 
   shoot() { this.tone(680, 0.09, "square", 0.035, 190); }
   enemyShoot() { this.tone(210, 0.13, "sawtooth", 0.018, 90); }
+  pickup() {
+    this.tone(540, 0.12, "triangle", 0.04, 880);
+    window.setTimeout(() => this.tone(880, 0.16, "triangle", 0.032, 1240), 70);
+  }
   hit() { this.tone(150, 0.08, "square", 0.035, 75); }
   explosion() {
     this.noise(0.42, 0.11, 720);

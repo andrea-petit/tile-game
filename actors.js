@@ -1,19 +1,25 @@
 import * as THREE from "three";
 import { scene } from "./world.js";
-import { ENEMY_COLORS, PLAYER_SPAWN, tileCenter } from "./world.js";
+import { tileCenter } from "./world.js";
 import {
   bulletGeometry,
   createHoverTank,
   enemyBulletMaterial,
+  enemyBulletMaterialFor,
   playerBulletMaterial,
 } from "./effects.js";
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
-export function createPlayer() {
+function headingToCenter(position) {
+  return Math.atan2(-position.x, -position.z);
+}
+
+export function createPlayer(spawn) {
   const tank = createHoverTank(0x1cc6da, false);
-  tank.group.position.copy(tileCenter(PLAYER_SPAWN.col, PLAYER_SPAWN.row));
-  tank.group.rotation.y = Math.PI;
+  tank.group.position.copy(tileCenter(spawn.col, spawn.row));
+  const heading = headingToCenter(tank.group.position);
+  tank.group.rotation.y = heading;
   const light = new THREE.PointLight(0x42efff, 2.2, 5.5, 2);
   light.position.y = 0.25;
   tank.group.add(light);
@@ -21,22 +27,27 @@ export function createPlayer() {
   return {
     ...tank,
     health: 100,
+    maxHealth: 100,
     alive: true,
     radius: 0.7,
     velocity: new THREE.Vector3(),
-    heading: Math.PI,
+    heading,
     fireCooldown: 0,
     invulnerable: 0,
     flash: 0,
     recoil: 0,
+    shieldHealth: 0,
+    buffs: { rapid: 0, power: 0, triple: 0, shield: 0, speed: 0 },
   };
 }
 
-export function createEnemy(spawn, index) {
-  const color = ENEMY_COLORS[index];
+export function createEnemy(spawn, index, profile) {
+  const color = profile.color;
   const tank = createHoverTank(color, true);
   tank.group.position.copy(tileCenter(spawn.col, spawn.row));
-  tank.group.rotation.y = Math.PI;
+  const heading = headingToCenter(tank.group.position);
+  tank.group.rotation.y = heading;
+  tank.group.scale.setScalar(profile.scale);
 
   const barBackMaterial = new THREE.SpriteMaterial({
     color: 0x071019,
@@ -62,21 +73,27 @@ export function createEnemy(spawn, index) {
   tank.group.add(bar);
   scene.add(tank.group);
 
+  // Pequeña variación individual: dos naves del mismo arquetipo no son idénticas.
+  const health = Math.round(profile.health * (0.9 + Math.random() * 0.2));
+
   return {
     ...tank,
     index,
     color,
-    health: 60,
-    maxHealth: 60,
+    profile,
+    health,
+    maxHealth: health,
     alive: true,
-    radius: 0.68,
-    speed: 2.45 + index * 0.13,
-    heading: Math.PI,
-    fireCooldown: 0.8 + Math.random() * 1.4,
+    radius: profile.radius,
+    speed: profile.speed * (0.94 + Math.random() * 0.12),
+    heading,
+    fireCooldown: 0.9 + Math.random() * 1.6,
+    burstLeft: 0,
+    burstTimer: 0,
     pathTimer: Math.random() * 0.5,
     path: [],
     pathIndex: 0,
-    strafe: index % 2 ? 1 : -1,
+    strafe: (Math.random() < 0.5 ? 1 : -1) * profile.strafe,
     flash: 0,
     los: false,
     losTimer: Math.random() * 0.12,
@@ -87,14 +104,21 @@ export function createEnemy(spawn, index) {
   };
 }
 
-export function createBullet(owner, position, direction, speed, damage) {
+export function createBullet(owner, position, direction, speed, damage, options = {}) {
   const friendly = owner === "player";
-  const mesh = new THREE.Mesh(
-    bulletGeometry,
-    friendly ? playerBulletMaterial : enemyBulletMaterial,
-  );
+  const scale = options.scale ?? 1;
+  const material = friendly
+    ? playerBulletMaterial
+    : options.color
+      ? enemyBulletMaterialFor(options.color)
+      : enemyBulletMaterial;
+  const mesh = new THREE.Mesh(bulletGeometry, material);
   mesh.position.copy(position);
-  mesh.scale.set(0.11, 0.11, friendly ? 0.62 : 0.48);
+  mesh.scale.set(
+    0.11 * scale,
+    0.11 * scale,
+    (friendly ? 0.62 : 0.48) * scale,
+  );
   mesh.quaternion.setFromUnitVectors(Z_AXIS, direction);
   scene.add(mesh);
   return {
@@ -102,6 +126,7 @@ export function createBullet(owner, position, direction, speed, damage) {
     mesh,
     velocity: direction.clone().multiplyScalar(speed),
     damage,
-    life: friendly ? 1.8 : 2.7,
+    life: friendly ? 1.8 : 2.9,
+    radius: friendly ? 0.82 : 0.72 + 0.12 * scale,
   };
 }

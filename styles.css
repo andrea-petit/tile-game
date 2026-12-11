@@ -854,6 +854,49 @@ kbd {
   font-size: 0.54rem;
 }
 
+.buff-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.buff-strip:empty {
+  display: none;
+}
+
+.buff-chip {
+  display: inline-flex;
+  gap: 0.32rem;
+  align-items: center;
+  padding: 0.26rem 0.45rem;
+  border-left: 2px solid var(--buff-color, var(--cyan));
+  background: linear-gradient(90deg, rgba(9, 20, 30, 0.92), rgba(9, 20, 30, 0.42));
+  color: var(--buff-color, var(--cyan));
+  font-family: var(--display);
+  font-size: 0.56rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  animation: buff-in 200ms ease-out both;
+}
+
+.buff-chip i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--buff-color, var(--cyan));
+  box-shadow: 0 0 7px var(--buff-color, var(--cyan));
+}
+
+.buff-chip b {
+  color: #eaffff;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes buff-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 .hostile-panel {
   position: absolute;
   top: calc(6.5rem + var(--safe-top));
@@ -993,6 +1036,7 @@ kbd {
 
 .ally-dot { background: var(--cyan); box-shadow: 0 0 5px var(--cyan); }
 .enemy-dot { background: var(--danger); box-shadow: 0 0 5px var(--danger); }
+.power-dot { border-radius: 2px; background: #c472ff; box-shadow: 0 0 5px #c472ff; }
 
 .desktop-hint {
   position: absolute;
