@@ -1,6 +1,6 @@
 # TRIADA // TANK PROTOCOL
 
-Arena táctica 3D para navegador: pilota un tanque-nave triangular, usa los muros como cobertura y neutraliza a **siete hostiles** antes de que termine el cronómetro de **05:00**. Cada partida sortea las posiciones de inicio, los arquetipos enemigos y los drops de poder, así que no hay dos arenas iguales.
+Arena táctica 3D para navegador: pilota un tanque-nave triangular, usa los muros como cobertura y neutraliza a **nueve hostiles** antes de que termine el cronómetro de **05:00**. Cada partida sortea las posiciones de inicio, los arquetipos enemigos y los drops de poder, así que no hay dos arenas iguales.
 
 El proyecto es 100 % estático: no tiene build, dependencias locales ni variables de entorno. Se puede publicar directamente en Vercel.
 
@@ -77,7 +77,7 @@ La partida se pausa automáticamente al cambiar de ventana o pestaña.
 
 ## Reglas y puntuación
 
-- Ganas al destruir los siete tanques hostiles.
+- Ganas al destruir los nueve tanques hostiles.
 - Pierdes si tu integridad llega a cero o si termina el tiempo.
 - Cada impacto suma **10 puntos**.
 - Cada baja suma **100 × combo**; el combo sube hasta ×5 y se mantiene encadenando bajas en un intervalo de ocho segundos.
@@ -86,9 +86,9 @@ La partida se pausa automáticamente al cambiar de ventana o pestaña.
 
 ## Arena dinámica
 
-- **Spawns aleatorios:** el jugador y los siete hostiles aparecen cada partida en tiles libres distintos, separados entre sí y lejos de los muros. Las balizas del suelo se recolocan con ellos.
-- **Mapa ampliado:** 37 × 27 tiles (74 × 54 unidades), con más cobertura, pasillos y rutas de flanqueo que la versión anterior.
-- **Arquetipos enemigos:** cada partida elige siete naves distintas entre ocho modelos. El *Interceptor* es rápido y orbita; el *Fustigador* es equilibrado; el *Gemelo* dispara ráfagas dobles; el *Cañón* lanza proyectiles lentos y muy dañinos; el *Francotirador* mantiene distancia con tiros veloces; la *Metralla* dispara abanicos de cuatro; el *Enjambre* hostiga con fuego rápido; el *Coloso* acumula vida y ráfagas de tres. Los francotiradores y cañones anticipan tu movimiento, y cada nave recibe una pequeña variación aleatoria de vida y velocidad.
+- **Spawns aleatorios:** el jugador y los nueve hostiles aparecen cada partida en tiles libres distintos, separados entre sí y lejos de los muros. Las balizas del suelo se recolocan con ellos y se apagan con un fundido de 1,4 s para no dejar halos bajo las naves.
+- **Mapa ampliado:** 37 × 27 tiles (74 × 54 unidades), con más cobertura, pasillos y rutas de flanqueo que la versión anterior. Todos los pasillos dejan al menos dos tiles libres, de modo que la nave cabe y puede girar sin quedarse enganchada.
+- **Arquetipos enemigos:** cada partida elige nueve naves entre ocho modelos (algún arquetipo puede repetirse). El *Interceptor* es rápido y orbita; el *Fustigador* es equilibrado; el *Gemelo* dispara ráfagas dobles; el *Cañón* lanza proyectiles lentos y muy dañinos; el *Francotirador* mantiene distancia con tiros veloces; la *Metralla* dispara abanicos de cuatro; el *Enjambre* hostiga con fuego rápido; el *Coloso* acumula vida y ráfagas de tres. Los proyectiles anticipan tu movimiento y, con cada baja, los supervivientes ganan velocidad, cadencia, precisión y daño.
 - **Drops de poder:** caen en puntos aleatorios del mapa a intervalos aleatorios (y algunos hostiles los sueltan al morir). Hay seis tipos: **Reparación** (+35 integridad), **Cadencia** (disparo rápido), **Sobrecarga** (doble daño), **Triple disparo**, **Escudo** (absorbe 60 de daño) y **Turbo** (movimiento acelerado). Los drops temporales aparecen en el HUD y en el minimapa, y caducan a los 22 segundos.
 
 ## Solución de problemas de WebGL

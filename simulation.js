@@ -184,13 +184,16 @@ export class Simulation {
     const profile = enemy.profile;
     const from = enemy.group.position;
     const distance = from.distanceTo(player.group.position);
+    // Los supervivientes se vuelven más precisos y dañinos: la partida no se
+    // relaja aunque queden pocos hostiles.
+    const rage = Math.min(this.kills * 0.09, 0.54);
     // Predicción de movimiento proporcional al tiempo de vuelo del proyectil.
-    const lead = Math.min(distance / profile.bulletSpeed, 0.6) * 0.85;
+    const lead = Math.min(distance / profile.bulletSpeed, 0.75);
     const target = _shotTarget.copy(player.group.position).addScaledVector(player.velocity, lead);
     const direction = _shotDirection.copy(target).sub(from).setY(0);
     if (direction.lengthSq() < 0.0001) direction.set(0, 0, 1);
     direction.normalize();
-    direction.applyAxisAngle(Y_AXIS, (Math.random() - 0.5) * profile.spread);
+    direction.applyAxisAngle(Y_AXIS, (Math.random() - 0.5) * profile.spread * (1 - rage * 0.6));
     const position = _shotPosition.copy(from).addScaledVector(direction, 1.42 * profile.scale);
     position.y = 0.92;
     this.bullets.push(createBullet(
@@ -198,7 +201,7 @@ export class Simulation {
       position,
       direction,
       profile.bulletSpeed,
-      profile.damage,
+      profile.damage * (1 + rage * 0.5),
       { scale: profile.bulletScale, color: profile.color },
     ));
     particles.spawn(position, profile.color, 3, 0.9);
@@ -570,6 +573,8 @@ export class Simulation {
     if (!player) return;
     const playerPosition = player.group.position;
     const playerTile = worldToTile(playerPosition.x, playerPosition.z);
+    // Enfurecimiento progresivo: cada baja acelera y agresiva a los supervivientes.
+    const rage = Math.min(this.kills * 0.09, 0.54);
 
     for (const enemy of this.enemies) {
       if (!enemy.alive) continue;
@@ -631,10 +636,11 @@ export class Simulation {
 
       if (_desired.lengthSq() > 0.01) {
         _desired.normalize();
+        const moveSpeed = enemy.speed * (1 + rage * 0.55);
         const collided = moveCircle(
           position,
-          _desired.x * enemy.speed * dt,
-          _desired.z * enemy.speed * dt,
+          _desired.x * moveSpeed * dt,
+          _desired.z * moveSpeed * dt,
           enemy.radius,
         );
         if (collided) {
@@ -669,8 +675,8 @@ export class Simulation {
           if (enemy.burstLeft > 0) {
             enemy.burstTimer = profile.burstGap;
           } else {
-            enemy.fireCooldown = profile.cooldownMin
-              + Math.random() * (profile.cooldownMax - profile.cooldownMin);
+            enemy.fireCooldown = (profile.cooldownMin
+              + Math.random() * (profile.cooldownMax - profile.cooldownMin)) * (1 - rage * 0.4);
           }
         }
       } else if (enemy.los && distance < profile.range && enemy.fireCooldown <= 0) {

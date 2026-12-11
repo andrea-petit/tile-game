@@ -230,33 +230,30 @@ for (let row = 0; row < ROWS; row += 1) {
     if (row === 0 || col === 0 || row === ROWS - 1 || col === COLS - 1) grid[row][col] = 1;
   }
 }
-// Arena ampliada (37 × 27 tiles): bloques distribuidos en simetría aproximada
-// para dejar pasillos amplios, cobertura central y varias rutas de flanqueo.
-wallRect(6, 4, 2, 4);
-wallRect(29, 4, 2, 4);
-wallRect(14, 4, 3, 1);
-wallRect(20, 4, 3, 1);
-wallRect(17, 6, 3, 2);
-wallRect(10, 8, 1, 4);
-wallRect(26, 8, 1, 4);
-wallRect(3, 9, 4, 1);
-wallRect(30, 9, 4, 1);
-wallRect(15, 10, 7, 1);
-wallRect(6, 13, 3, 1);
-wallRect(28, 13, 3, 1);
-wallRect(13, 13, 3, 2);
-wallRect(21, 13, 3, 2);
-wallRect(18, 14, 1, 4);
-wallRect(3, 17, 5, 1);
-wallRect(29, 17, 5, 1);
-wallRect(9, 19, 2, 3);
-wallRect(26, 19, 2, 3);
-wallRect(14, 19, 2, 1);
-wallRect(21, 19, 2, 1);
-wallRect(6, 23, 4, 1);
-wallRect(27, 23, 4, 1);
-wallRect(15, 22, 2, 2);
-wallRect(19, 22, 2, 2);
+// Arena ampliada (37 × 27 tiles). Todos los bloques se separan al menos dos
+// tiles: los pasillos de un solo tile quedaban demasiado justos para el ancho
+// visual de la nave y bloqueaban rutas en la práctica.
+wallRect(7, 4, 3, 3);
+wallRect(27, 4, 3, 3);
+wallRect(7, 20, 3, 3);
+wallRect(27, 20, 3, 3);
+wallRect(16, 3, 5, 2);
+wallRect(16, 22, 5, 2);
+wallRect(3, 11, 2, 5);
+wallRect(32, 11, 2, 5);
+wallRect(17, 12, 3, 3);
+wallRect(11, 9, 2, 2);
+wallRect(24, 9, 2, 2);
+wallRect(11, 17, 2, 2);
+wallRect(24, 17, 2, 2);
+wallRect(4, 7, 2, 2);
+wallRect(31, 7, 2, 2);
+wallRect(4, 16, 2, 2);
+wallRect(31, 16, 2, 2);
+wallRect(15, 8, 2, 2);
+wallRect(20, 8, 2, 2);
+wallRect(15, 17, 2, 2);
+wallRect(20, 17, 2, 2);
 
 export function tileCenter(col, row) {
   return new THREE.Vector3(
@@ -576,15 +573,36 @@ function createSpawnPad(color) {
 }
 
 // Las balizas de aparición se reposicionan en cada partida según los spawns
-// aleatorios; así el suelo siempre señala dónde ha entrado cada nave.
+// aleatorios. Se desvanecen en el primer segundo y medio: antes quedaban
+// encendidas toda la partida y dejaban un halo extraño bajo cada nave.
 const playerPad = createSpawnPad(0x55efff);
 const enemyPads = Array.from({ length: ENEMY_TOTAL }, (_, index) => (
   createSpawnPad(ENEMY_COLORS[index % ENEMY_COLORS.length])
 ));
 
+const SPAWN_PAD_FADE = 1.4;
+const PAD_FILL_OPACITY = 0.075;
+const PAD_RING_OPACITY = 0.48;
+let spawnPadFade = 0;
+
+function setPadOpacity(pad, amount) {
+  pad.userData.fillMaterial.opacity = PAD_FILL_OPACITY * amount;
+  pad.userData.ringMaterial.opacity = PAD_RING_OPACITY * amount;
+}
+
+export function hideSpawnPads() {
+  spawnPadFade = 0;
+  playerPad.visible = false;
+  enemyPads.forEach((pad) => {
+    pad.visible = false;
+  });
+}
+
 export function updateSpawnPads(playerSpawn, enemySpawns, enemyColors = ENEMY_COLORS) {
+  spawnPadFade = SPAWN_PAD_FADE;
   if (playerSpawn) {
     playerPad.position.copy(tileCenter(playerSpawn.col, playerSpawn.row));
+    setPadOpacity(playerPad, 1);
     playerPad.visible = true;
   }
   enemyPads.forEach((pad, index) => {
@@ -597,8 +615,20 @@ export function updateSpawnPads(playerSpawn, enemySpawns, enemyColors = ENEMY_CO
     const color = enemyColors[index] ?? ENEMY_COLORS[index % ENEMY_COLORS.length];
     pad.userData.fillMaterial.color.set(color);
     pad.userData.ringMaterial.color.set(color);
+    setPadOpacity(pad, 1);
     pad.visible = true;
   });
+}
+
+// Fundido suave tras el spawn; al llegar a cero las balizas desaparecen.
+export function updateSpawnPadsFade(dt) {
+  if (spawnPadFade <= 0) return;
+  spawnPadFade = Math.max(0, spawnPadFade - dt);
+  const eased = (spawnPadFade / SPAWN_PAD_FADE) ** 2;
+  [playerPad, ...enemyPads].forEach((pad) => {
+    if (pad.visible) setPadOpacity(pad, eased);
+  });
+  if (spawnPadFade === 0) hideSpawnPads();
 }
 
 const dustCount = lowPowerDevice ? 300 : 520;

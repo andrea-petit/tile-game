@@ -2,7 +2,7 @@ export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
 export const GAME_DURATION = 300;
-export const ENEMY_TOTAL = 7;
+export const ENEMY_TOTAL = 9;
 export const STORAGE_SCORES = "triada.scores.v1";
 export const STORAGE_NAME = "triada.nickname";
 export const STORAGE_SOUND = "triada.sound";

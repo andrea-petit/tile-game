@@ -13,7 +13,16 @@ import {
   setText,
   ui,
 } from "./core.js";
-import { camera, dust, renderer, renderFrame, getPixelRatio, setPixelRatio, resizeRender } from "./world.js";
+import {
+  camera,
+  dust,
+  renderer,
+  renderFrame,
+  getPixelRatio,
+  setPixelRatio,
+  resizeRender,
+  updateSpawnPadsFade,
+} from "./world.js";
 import { Simulation } from "./simulation.js";
 import { drawMinimap, recordRun, updateHUD } from "./interface.js";
 
@@ -435,6 +444,7 @@ renderer.setAnimationLoop(() => {
     simulation.updateAmbient(dt, time, false);
   }
 
+  updateSpawnPadsFade(dt);
   if (!reducedMotion) dust.rotation.y = time * 0.006;
   updateCamera(dt, time);
   tuneResolution(realDt);
