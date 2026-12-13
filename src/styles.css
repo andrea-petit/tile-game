@@ -2112,3 +2112,159 @@ body.perf-mobile .scene-scanlines,
 body.perf-low .scene-scanlines {
   display: none;
 }
+
+/* Jefe del Núcleo: barra, subtítulo de aparición y aviso de oleada. */
+.boss-bar {
+  position: absolute;
+  top: calc(5.8rem + var(--safe-top));
+  left: 50%;
+  width: min(540px, 74vw);
+  padding: 0.5rem 0.95rem 0.65rem;
+  border: 1px solid rgba(255, 82, 119, 0.48);
+  background: linear-gradient(180deg, rgba(32, 4, 13, 0.94), rgba(9, 3, 9, 0.84));
+  box-shadow: 0 0 44px rgba(255, 60, 120, 0.16);
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%, 0 10px);
+  transform: translateX(-50%);
+  backdrop-filter: blur(12px);
+}
+
+.boss-bar[hidden] {
+  display: none;
+}
+
+.boss-bar-head {
+  display: flex;
+  gap: 1rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.boss-bar-label {
+  color: #ff8aa6;
+  font-family: var(--display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+
+.boss-bar-phase {
+  color: var(--warning);
+  font-family: var(--display);
+  font-size: 0.56rem;
+  letter-spacing: 0.16em;
+}
+
+.boss-track {
+  height: 6px;
+  margin-top: 0.42rem;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  transform: skewX(-18deg);
+}
+
+#boss-progress {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #ff2f5f, #ff9d4d);
+  box-shadow: 0 0 14px rgba(255, 47, 95, 0.65);
+  transition: transform 120ms linear;
+}
+
+.boss-bar.is-critical #boss-progress {
+  background: linear-gradient(90deg, #ff1744, var(--warning));
+  animation: boss-bar-pulse 620ms ease-in-out infinite alternate;
+}
+
+@keyframes boss-bar-pulse {
+  to { opacity: 0.62; }
+}
+
+.boss-announce {
+  position: fixed;
+  z-index: 22;
+  top: 38%;
+  left: 50%;
+  display: grid;
+  gap: 0.35rem;
+  width: min(760px, 92vw);
+  text-align: center;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+}
+
+.boss-announce[hidden] {
+  display: none;
+}
+
+.boss-announce.is-visible {
+  animation: boss-announce-in 440ms ease-out both;
+}
+
+.boss-announce strong {
+  color: #ff4d73;
+  font-family: var(--display);
+  font-size: clamp(2.8rem, 9vw, 5.6rem);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  line-height: 0.95;
+  text-shadow: 0 0 34px rgba(255, 47, 95, 0.55), 0 0 90px rgba(255, 47, 95, 0.22);
+}
+
+.boss-announce span {
+  color: #ffc0cf;
+  font-family: var(--display);
+  font-size: clamp(0.72rem, 1.8vw, 0.95rem);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+@keyframes boss-announce-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.14);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.hostile-panel.is-boss .enemy-pips {
+  display: none;
+}
+
+.hostile-panel.is-boss .hostile-heading strong {
+  color: var(--danger);
+}
+
+.bridge-narrative {
+  max-width: 52ch;
+  margin: 1rem auto 0;
+  padding: 0.6rem 0.85rem;
+  border-left: 2px solid var(--cyan);
+  background: linear-gradient(90deg, rgba(112, 243, 255, 0.08), transparent);
+  color: #b8e7ff;
+  font-family: var(--display);
+  font-size: 0.84rem;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.bridge-narrative:empty {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .boss-bar {
+    top: calc(5.1rem + var(--safe-top));
+    width: min(88vw, 420px);
+  }
+
+  .boss-announce strong {
+    letter-spacing: 0.1em;
+  }
+}

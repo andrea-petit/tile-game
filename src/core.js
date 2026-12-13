@@ -1,13 +1,37 @@
-import { LEVEL_COUNT } from "./levels.js";
+import {
+  STORAGE_CAMPAIGN,
+  STORAGE_NAME,
+  STORAGE_SCORES,
+  STORAGE_SOUND,
+  bestScore,
+  formatTime,
+  loadCampaign,
+  loadScores,
+  safeGet,
+  safeSet,
+  saveCampaign,
+  saveScores,
+} from "./core/storage.js";
+
+export {
+  STORAGE_CAMPAIGN,
+  STORAGE_NAME,
+  STORAGE_SCORES,
+  STORAGE_SOUND,
+  bestScore,
+  formatTime,
+  loadCampaign,
+  loadScores,
+  safeGet,
+  safeSet,
+  saveCampaign,
+  saveScores,
+};
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
 export const GAME_DURATION = 300;
-export const STORAGE_SCORES = "triada.scores.v1";
-export const STORAGE_NAME = "triada.nickname";
-export const STORAGE_SOUND = "triada.sound";
-export const STORAGE_CAMPAIGN = "triada.campaign.v1";
 export const numberFormat = new Intl.NumberFormat("es-ES");
 export const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
@@ -84,7 +108,17 @@ export const ui = {
   sectorClearEyebrow: $("#sector-clear-eyebrow"),
   sectorClearTitle: $("#sector-clear-title"),
   sectorClearStats: $("#sector-clear-stats"),
+  bridgeNarrative: $("#bridge-narrative"),
   nextSectorButton: $("#next-sector-button"),
+  bossBar: $("#boss-bar"),
+  bossBarLabel: $("#boss-bar-label"),
+  bossBarPhase: $("#boss-bar-phase"),
+  bossProgress: $("#boss-progress"),
+  bossAnnounce: $("#boss-announce"),
+  bossAnnounceTitle: $("#boss-announce-title"),
+  bossAnnounceText: $("#boss-announce-text"),
+  hostilePanel: $(".hostile-panel"),
+  retryButton: $("#retry-button"),
   upgradeOptions: $("#upgrade-options"),
   upgradeLoadout: $("#upgrade-loadout"),
   upgradeHint: $("#upgrade-hint"),
@@ -106,77 +140,6 @@ export function configureEnemyPips(count) {
   if (ui.enemyTotal) ui.enemyTotal.textContent = `/${count}`;
 }
 ui.enemyPips = [];
-
-export function safeGet(key) {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-export function safeSet(key, value) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // La partida continúa aunque el navegador bloquee el almacenamiento.
-  }
-}
-
-export function loadScores() {
-  try {
-    const parsed = JSON.parse(safeGet(STORAGE_SCORES) || "[]");
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((entry) => entry && typeof entry.name === "string" && Number.isFinite(entry.score))
-      .map((entry) => ({
-        id: String(entry.id || ""),
-        name: entry.name.slice(0, 14),
-        score: Math.max(0, Math.round(entry.score)),
-        kills: Math.max(0, Math.min(999, Number(entry.kills) || 0)),
-        time: Math.max(0, Number(entry.time) || 0),
-        result: String(entry.result || "defeat"),
-        sector: Math.max(1, Math.min(99, Number(entry.sector) || 1)),
-        campaign: Boolean(entry.campaign),
-        date: String(entry.date || ""),
-      }));
-  } catch {
-    return [];
-  }
-}
-
-export function saveScores(scores) {
-  safeSet(STORAGE_SCORES, JSON.stringify(scores.slice(0, 50)));
-}
-
-export function bestScore() {
-  return loadScores().reduce((best, entry) => Math.max(best, entry.score), 0);
-}
-
-// Progreso de campaña: cuántos sectores ha desbloqueado el piloto.
-export function loadCampaign() {
-  try {
-    const parsed = JSON.parse(safeGet(STORAGE_CAMPAIGN) || "{}");
-    const unlocked = Math.max(1, Math.min(LEVEL_COUNT, Number(parsed.unlocked) || 1));
-    const bestSector = Math.max(0, Math.min(LEVEL_COUNT, Number(parsed.bestSector) || 0));
-    return { unlocked, bestSector };
-  } catch {
-    return { unlocked: 1, bestSector: 0 };
-  }
-}
-
-export function saveCampaign(progress) {
-  safeSet(STORAGE_CAMPAIGN, JSON.stringify({
-    unlocked: Math.max(1, Math.min(LEVEL_COUNT, Number(progress.unlocked) || 1)),
-    bestSector: Math.max(0, Math.min(LEVEL_COUNT, Number(progress.bestSector) || 0)),
-  }));
-}
-
-export function formatTime(seconds) {
-  const whole = Math.max(0, Math.ceil(seconds));
-  const minutes = Math.floor(whole / 60);
-  return `${String(minutes).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
-}
 
 export function setText(element, value) {
   const text = String(value);

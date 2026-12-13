@@ -193,6 +193,10 @@ export const ENEMY_TYPES = [
   },
 ];
 
+export function enemyById(id) {
+  return ENEMY_TYPES.find((profile) => profile.id === id) || ENEMY_TYPES[0];
+}
+
 export function pickEnemyProfiles(count, allowedIds = null) {
   const allowed = allowedIds ? new Set(allowedIds) : null;
   const pool = ENEMY_TYPES
@@ -230,5 +234,23 @@ export function tuneProfile(profile, difficulty = {}) {
     cooldownMin: profile.cooldownMin * (difficulty.cooldown ?? 1),
     cooldownMax: profile.cooldownMax * (difficulty.cooldown ?? 1),
     spread: profile.spread * (difficulty.spread ?? 1),
+  };
+}
+
+// Construye el perfil del jefe a partir de un arquetipo base ya ajustado por el
+// sector. La vida resultante debe quedar en el rango 6-8× la de un Coloso.
+export function buildBossProfile(baseProfile, bossConfig = {}, difficulty = {}) {
+  const tuned = tuneProfile(baseProfile, difficulty);
+  const scale = bossConfig.scale ?? 1;
+  return {
+    ...tuned,
+    name: bossConfig.name || tuned.name,
+    health: tuned.health * (bossConfig.health ?? 1),
+    damage: tuned.damage * (bossConfig.damage ?? 1),
+    speed: tuned.speed * (bossConfig.speed ?? 1),
+    scale: tuned.scale * scale,
+    radius: tuned.radius * scale,
+    color: bossConfig.color ?? tuned.color,
+    preferredDistance: bossConfig.preferredDistance ?? Math.min(tuned.preferredDistance, 7),
   };
 }

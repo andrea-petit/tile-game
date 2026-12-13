@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { scene } from "./world.js";
-import { mobileDevice, lowPowerDevice } from "./core.js";
+import { scene } from "../world.js";
+import { mobileDevice, lowPowerDevice } from "../core.js";
 
 const spawnColor = new THREE.Color();
 
@@ -419,4 +419,48 @@ export function createPickupMesh(color) {
 export function disposePickupMesh(pickup) {
   scene.remove(pickup.group);
   pickup.ring.material.dispose();
+}
+
+// Columna de energía de la aparición del jefe: un cilindro abierto que sube y
+// se desvanece. Es puro efecto visual, no colisiona ni hace daño.
+const bossPillarGeometry = new THREE.CylinderGeometry(1.5, 2.6, 14, 24, 1, true);
+export const bossPillars = [];
+
+export function spawnBossPillar(position, color = 0xff3c78) {
+  const material = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.55,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const mesh = new THREE.Mesh(bossPillarGeometry, material);
+  mesh.position.set(position.x, 7, position.z);
+  scene.add(mesh);
+  bossPillars.push({ mesh, life: 1.3, maxLife: 1.3 });
+}
+
+export function updateBossPillars(dt) {
+  for (let i = bossPillars.length - 1; i >= 0; i -= 1) {
+    const pillar = bossPillars[i];
+    pillar.life -= dt;
+    if (pillar.life <= 0) {
+      scene.remove(pillar.mesh);
+      pillar.mesh.material.dispose();
+      bossPillars.splice(i, 1);
+      continue;
+    }
+    const progress = 1 - pillar.life / pillar.maxLife;
+    pillar.mesh.material.opacity = (1 - progress) * 0.55;
+    pillar.mesh.scale.setScalar(0.65 + progress * 0.7);
+  }
+}
+
+export function clearBossPillars() {
+  for (const pillar of bossPillars) {
+    scene.remove(pillar.mesh);
+    pillar.mesh.material.dispose();
+  }
+  bossPillars.length = 0;
 }

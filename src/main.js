@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { Timer } from "three/addons/misc/Timer.js";
-import { SoundSystem } from "./audio.js";
+import { SoundSystem } from "./presentation/audio.js";
 import {
   $,
   bestScore,
@@ -17,20 +17,21 @@ import {
   setText,
   ui,
 } from "./core.js";
-import { LEVELS, LEVEL_COUNT } from "./levels.js";
-import { computeModifiers, rollUpgrades, upgradeById } from "./upgrades.js";
+import { LEVELS, LEVEL_COUNT, levelEnemyLabel } from "./content/levels.js";
+import { computeModifiers, rollUpgrades, upgradeById } from "./content/upgrades.js";
 import {
   camera,
   dust,
   renderer,
   renderFrame,
   getPixelRatio,
+  setBossMood,
   setPixelRatio,
   resizeRender,
   updateSpawnPadsFade,
 } from "./world.js";
 import { Simulation } from "./simulation.js";
-import { drawMinimap, recordRun, updateHUD } from "./interface.js";
+import { drawMinimap, recordRun, updateHUD } from "./presentation/interface.js";
 
 const sound = new SoundSystem();
 const simulation = new Simulation(sound, handleFinish);
@@ -59,6 +60,9 @@ const campaign = {
   time: 0,
   enemyTotal: 0,
   upgrades: [],
+  // Fotografía del estado al entrar en el sector: un reintento descarta el
+  // intento fallido pero conserva todo lo conseguido en los sectores previos.
+  sectorStart: { score: 0, kills: 0, shots: 0, hits: 0, time: 0, enemyTotal: 0 },
 };
 
 // Seguimiento de rendimiento para bajar/subir la resolución de render en caliente.
@@ -114,6 +118,14 @@ function refreshHUD() {
     comboTimer: simulation.comboTimer,
     remaining: simulation.getRemaining(),
     duration: simulation.duration,
+    boss: simulation.boss,
+    bossPhase: simulation.bossPhase,
+    showBossBar: simulation.bossBarVisible,
+    phase: simulation.phase,
+    waveIndex: simulation.waveIndex,
+    waveCount: simulation.waveCount,
+    bossLabel: simulation.sequence?.entrance?.bossBarLabel || simulation.boss?.profile?.name,
+    bossPhases: simulation.sequence?.boss?.phases,
   });
 }
 
@@ -232,7 +244,7 @@ function handleFinish(reason) {
   campaign.shots += simulation.shots;
   campaign.hits += simulation.hits;
   campaign.time += simulation.elapsed;
-  campaign.enemyTotal += simulation.enemies.length;
+  campaign.enemyTotal += simulation.enemyTotal;
 
   const level = LEVELS[campaign.levelIndex];
   const isFinalSector = campaign.levelIndex >= LEVEL_COUNT - 1;
@@ -249,8 +261,9 @@ function handleFinish(reason) {
     setText(ui.sectorClearTitle, "Avanza al siguiente sector");
     setText(
       ui.sectorClearStats,
-      `+${numberFormat.format(simulation.score)} puntos · ${simulation.kills}/${simulation.enemies.length} hostiles · ${formatTime(simulation.elapsed)}`,
+      `+${numberFormat.format(simulation.score)} puntos · ${simulation.kills}/${simulation.enemyTotal} hostiles · ${formatTime(simulation.elapsed)}`,
     );
+    setText(ui.bridgeNarrative, level.bridgeNarrative || "");
     ui.sectorClear.hidden = false;
     renderUpgradePicker();
     refreshHUD();
@@ -263,12 +276,15 @@ function handleFinish(reason) {
   if (reason === "victory") {
     unlockProgress(campaign.levelIndex);
     sound.victory();
+    setBossMood(false);
+    simulation.bossCheckpoint = false;
   } else {
     sound.defeat();
   }
 
   gameState = "results";
   document.body.classList.remove("is-playing");
+  const bossRetry = isFinalSector && reason !== "victory" && simulation.bossCheckpoint;
   recordRun({
     nickname,
     score: campaign.score,
@@ -282,18 +298,35 @@ function handleFinish(reason) {
     enemyTotal: campaign.enemyTotal,
     campaignComplete: reason === "victory" && isFinalSector,
   });
+  setText(ui.retryButton, bossRetry ? "Reintentar duelo contra el Titán" : "Reintentar sector");
+  if (bossRetry) {
+    setText(ui.resultSubtitle, "El Titán sigue en pie. El checkpoint del Núcleo te devuelve al duelo con tus mejoras.");
+  } else if (reason === "victory" && isFinalSector && level.bridgeNarrative) {
+    setText(ui.resultSubtitle, level.bridgeNarrative);
+  }
   refreshHUD();
   drawMinimap(simulation.player, simulation.enemies, 0, simulation.pickups);
   ui.results.hidden = false;
   window.setTimeout(() => ui.resultTitle.focus({ preventScroll: true }), 80);
 }
 
-function loadLevel(index) {
+function loadLevel(index, options = {}) {
   const level = LEVELS[index];
   campaign.levelIndex = index;
+  campaign.sectorStart = {
+    score: campaign.score,
+    kills: campaign.kills,
+    shots: campaign.shots,
+    hits: campaign.hits,
+    time: campaign.time,
+    enemyTotal: campaign.enemyTotal,
+  };
   pendingUpgrades = [];
   selectedUpgradeId = null;
-  simulation.reset(level, computeModifiers(campaign.upgrades));
+  ui.eventFeed.replaceChildren();
+  simulation.reset(level, computeModifiers(campaign.upgrades), {
+    startAtBoss: Boolean(options.startAtBoss),
+  });
   configureEnemyPips(level.enemies);
   runBest = bestScore();
   minimapAccumulator = 0;
@@ -319,32 +352,46 @@ function loadLevel(index) {
   setText(ui.sectorBannerName, level.name);
   setText(
     ui.sectorBannerMeta,
-    `${level.enemies} hostiles · ${formatTime(level.duration)}${level.boss ? ` · ${level.boss.name} desplegado` : ""}`,
+    level.bossSequence
+      ? `${levelEnemyLabel(level)} · ${formatTime(level.bossSequence.phase1.duration)} + ${formatTime(level.bossSequence.boss.duration)}`
+      : `${levelEnemyLabel(level)} · ${formatTime(level.duration)}`,
   );
   ui.sectorBanner.hidden = false;
-  ui.eventFeed.replaceChildren();
   refreshHUD();
   drawMinimap(simulation.player, simulation.enemies, 0, simulation.pickups);
 }
 
-function startGame(playerName, sectorIndex = 0, { keepUpgrades = false } = {}) {
+function startGame(playerName, sectorIndex = 0, { keepUpgrades = false, resume = false } = {}) {
   sound.init();
   sound.ui();
   nickname = playerName;
   safeSet(STORAGE_NAME, nickname);
   resetInput();
   input.pointerActive = false;
+  // Se lee antes de reset(): reset limpia el checkpoint del intento anterior.
+  const resumeAtBoss = resume && simulation.bossCheckpoint;
   campaign.levelIndex = sectorIndex;
-  campaign.score = 0;
-  campaign.kills = 0;
-  campaign.shots = 0;
-  campaign.hits = 0;
-  campaign.time = 0;
-  campaign.enemyTotal = 0;
+  if (resume) {
+    const start = campaign.sectorStart || {};
+    campaign.score = start.score ?? 0;
+    campaign.kills = start.kills ?? 0;
+    campaign.shots = start.shots ?? 0;
+    campaign.hits = start.hits ?? 0;
+    campaign.time = start.time ?? 0;
+    campaign.enemyTotal = start.enemyTotal ?? 0;
+  } else {
+    campaign.score = 0;
+    campaign.kills = 0;
+    campaign.shots = 0;
+    campaign.hits = 0;
+    campaign.time = 0;
+    campaign.enemyTotal = 0;
+    campaign.sectorStart = { score: 0, kills: 0, shots: 0, hits: 0, time: 0, enemyTotal: 0 };
+  }
   if (!keepUpgrades) campaign.upgrades = [];
   pendingUpgrades = [];
   selectedUpgradeId = null;
-  loadLevel(sectorIndex);
+  loadLevel(sectorIndex, { startAtBoss: resumeAtBoss });
 }
 
 function nextSector() {
@@ -390,7 +437,7 @@ function renderSectorSelect() {
     name.textContent = level.name;
     const meta = document.createElement("span");
     meta.className = "sector-meta";
-    meta.textContent = unlocked ? `${level.enemies} hostiles` : "Bloqueado";
+    meta.textContent = unlocked ? levelEnemyLabel(level) : "Bloqueado";
     button.append(code, name, meta);
     button.addEventListener("click", () => {
       startSector = index;
@@ -422,10 +469,12 @@ function showMenu() {
   campaign.time = 0;
   campaign.enemyTotal = 0;
   campaign.upgrades = [];
+  campaign.sectorStart = { score: 0, kills: 0, shots: 0, hits: 0, time: 0, enemyTotal: 0 };
   pendingUpgrades = [];
   selectedUpgradeId = null;
   simulation.reset(LEVELS[0]);
   simulation.active = false;
+  setBossMood(false);
   document.body.classList.remove("is-playing");
   ui.results.hidden = true;
   ui.pause.hidden = true;
@@ -534,7 +583,7 @@ function releaseStick(event) {
 ui.form.addEventListener("submit", (event) => {
   event.preventDefault();
   const value = ui.nickname.value
-    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/[\p{Cc}]/gu, "")
     .trim()
     .replace(/\s+/g, " ");
   const length = [...value].length;
@@ -554,8 +603,8 @@ ui.nickname.addEventListener("input", () => {
   ui.nickname.removeAttribute("aria-invalid");
 });
 
-$("#retry-button").addEventListener("click", () => (
-  startGame(nickname, campaign.levelIndex, { keepUpgrades: true })
+ui.retryButton.addEventListener("click", () => (
+  startGame(nickname, campaign.levelIndex, { keepUpgrades: true, resume: true })
 ));
 $("#change-pilot-button").addEventListener("click", showMenu);
 ui.nextSectorButton.addEventListener("click", nextSector);

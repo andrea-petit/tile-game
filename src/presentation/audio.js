@@ -1,4 +1,4 @@
-import { safeGet, safeSet, STORAGE_SOUND } from "./core.js";
+import { safeGet, safeSet, STORAGE_SOUND } from "../core.js";
 
 export class SoundSystem {
   constructor() {
@@ -97,4 +97,28 @@ export class SoundSystem {
     });
   }
   defeat() { this.tone(230, 0.65, "sawtooth", 0.05, 55); }
+
+  // Clímax del Núcleo: alarma grave, caída del jefe y aviso de cambio de fase.
+  bossAlarm() {
+    this.noise(0.5, 0.06, 420);
+    this.tone(92, 0.55, "sawtooth", 0.045, 48);
+    window.setTimeout(() => this.tone(70, 0.5, "square", 0.035, 42), 240);
+  }
+  bossArrival() {
+    this.noise(0.75, 0.16, 260);
+    this.tone(58, 0.9, "sawtooth", 0.075, 28);
+    window.setTimeout(() => this.tone(130, 0.4, "triangle", 0.04, 65), 120);
+  }
+  bossPhase() {
+    this.tone(180, 0.22, "square", 0.045, 420);
+    window.setTimeout(() => this.tone(420, 0.28, "sawtooth", 0.035, 120), 90);
+  }
+  bossTheme() {
+    [0, 140, 280, 420].forEach((delay, index) => {
+      window.setTimeout(
+        () => this.tone(110 - index * 12, 0.3, "sawtooth", 0.032, 82 - index * 8),
+        delay,
+      );
+    });
+  }
 }

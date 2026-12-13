@@ -10,6 +10,21 @@
 // - lead: multiplica la anticipación de movimiento del jugador.
 // - rage/maxRage: enfurecimiento acumulado por cada baja.
 
+// El Titán es el único jefe de la campaña. Vive fuera de LEVELS para que el
+// sector 05 pueda referenciarlo tanto desde `boss` (compatibilidad) como desde
+// la secuencia de dos actos `bossSequence`.
+const TITAN = {
+  name: "Titán",
+  profileId: "juggernaut",
+  health: 7,
+  scale: 1.4,
+  damage: 1.5,
+  speed: 0.9,
+  color: 0xff3c78,
+  duration: 120,
+  phases: [1, 0.66, 0.33],
+};
+
 export const LEVELS = [
   {
     code: "01",
@@ -19,6 +34,7 @@ export const LEVELS = [
     duration: 120,
     enemies: 4,
     pool: ["striker", "drone", "twin"],
+    bridgeNarrative: "La patrulla era la punta del iceberg. La señal viene del laberinto.",
     spawn: { separation: 8, clearance: 12 },
     pickup: { min: 7, max: 14 },
     difficulty: {
@@ -58,6 +74,7 @@ export const LEVELS = [
     duration: 150,
     enemies: 6,
     pool: ["striker", "drone", "twin", "interceptor", "shotgun"],
+    bridgeNarrative: "El laberinto guardaba una fortaleza. Y la fortaleza ya te esperaba.",
     spawn: { separation: 7, clearance: 10 },
     pickup: { min: 7, max: 13 },
     difficulty: {
@@ -99,6 +116,7 @@ export const LEVELS = [
     duration: 180,
     enemies: 8,
     pool: ["striker", "twin", "interceptor", "shotgun", "cannon"],
+    bridgeNarrative: "La fortaleza alimentaba una fundición. Allí forjan lo que viene.",
     spawn: { separation: 6, clearance: 9 },
     pickup: { min: 6, max: 12 },
     difficulty: {
@@ -139,6 +157,7 @@ export const LEVELS = [
     duration: 210,
     enemies: 10,
     pool: ["striker", "twin", "interceptor", "shotgun", "cannon", "sniper", "juggernaut"],
+    bridgeNarrative: "La fundición alimenta el Núcleo. Es el último salto. No hay vuelta.",
     spawn: { separation: 5, clearance: 8 },
     pickup: { min: 6, max: 11 },
     difficulty: {
@@ -173,10 +192,10 @@ export const LEVELS = [
     code: "05",
     name: "Núcleo",
     tagline: "Asalto final",
-    description: "La arena completa se cierra sobre ti. Un Titán comanda la última defensa.",
-    duration: 240,
-    enemies: 12,
-    pool: ["striker", "twin", "interceptor", "shotgun", "cannon", "sniper", "drone", "juggernaut"],
+    description: "Dos actos: primero la oleada, después el Titán. La arena se cierra sobre ti.",
+    duration: 150,
+    enemies: 8,
+    pool: ["striker", "drone", "twin", "interceptor"],
     spawn: { separation: 5, clearance: 7 },
     pickup: { min: 5, max: 10 },
     difficulty: {
@@ -189,21 +208,31 @@ export const LEVELS = [
       rage: 0.11,
       maxRage: 0.56,
     },
-    boss: {
-      name: "Titán",
-      health: 2.4,
-      scale: 1.4,
-      damage: 1.5,
-      speed: 0.9,
-      color: 0xff3c78,
+    boss: TITAN,
+    bossSequence: {
+      phase1: {
+        waves: [
+          { enemies: 4, pool: ["striker", "drone", "twin", "interceptor"] },
+          { enemies: 4, pool: ["striker", "drone", "twin", "interceptor"] },
+        ],
+        duration: 150,
+      },
+      entrance: {
+        duration: 3,
+        hitstop: 0.12,
+        subtitle: "El Núcleo no se rinde. Se defiende.",
+        bossBarLabel: "TITÁN",
+      },
+      boss: TITAN,
     },
+    bridgeNarrative: "Los cinco sectores están asegurados y el Núcleo ha caído.",
+    // El centro queda despejado para que el Titán descienda y el jugador pueda
+    // orbitarlo por los cuatro cuadrantes, tal como pide el playbook.
     walls: [
       [4, 4, 3, 3], [30, 4, 3, 3], [4, 20, 3, 3], [30, 20, 3, 3],
       [12, 6, 2, 3], [23, 6, 2, 3], [12, 19, 2, 2], [23, 19, 2, 2],
       [16, 4, 5, 2], [16, 21, 5, 2],
       [8, 12, 2, 3], [27, 12, 2, 3],
-      [13, 11, 2, 2], [22, 11, 2, 2], [13, 15, 2, 2], [22, 15, 2, 2],
-      [17, 12, 3, 3],
     ],
     theme: {
       background: 0x090512,
@@ -225,4 +254,21 @@ export const MAX_ENEMIES = Math.max(...LEVELS.map((level) => level.enemies));
 
 export function getLevel(index) {
   return LEVELS[Math.max(0, Math.min(LEVEL_COUNT - 1, index))];
+}
+
+// Número de hostiles que hay que neutralizar en un sector. El sector final
+// suma las dos oleadas y, después, el jefe. Se usa para estadísticas y HUD.
+export function levelEnemyTotal(level) {
+  if (!level.bossSequence) return level.enemies + (level.boss ? 1 : 0);
+  const waves = level.bossSequence.phase1?.waves || [];
+  const waveTotal = waves.reduce((sum, wave) => sum + (wave.enemies || 0), 0);
+  return waveTotal + (level.bossSequence.boss ? 1 : 0);
+}
+
+// Etiqueta corta para el banner de sector y el selector de campaña.
+export function levelEnemyLabel(level) {
+  if (!level.bossSequence) return `${level.enemies} hostiles`;
+  const waves = level.bossSequence.phase1?.waves?.length || 0;
+  const bossName = level.bossSequence.boss?.name || "jefe";
+  return `${levelEnemyTotal(level)} hostiles · ${waves} oleadas + ${bossName}`;
 }

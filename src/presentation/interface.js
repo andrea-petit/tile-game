@@ -6,10 +6,11 @@ import {
   saveScores,
   setText,
   ui,
-} from "./core.js";
-import { LEVEL_COUNT } from "./levels.js";
-import { COLS, ROWS, HALF_D, HALF_W, grid, onMapBuilt } from "./world.js";
-import { POWERUPS } from "./powerups.js";
+} from "../core.js";
+import { LEVEL_COUNT } from "../content/levels.js";
+import { COLS, ROWS, HALF_D, HALF_W, grid, onMapBuilt } from "../world.js";
+import { POWERUPS } from "../content/powerups.js";
+import { accuracy } from "../simulation/scoring.js";
 
 export function showEvent(text, danger = false) {
   const item = document.createElement("div");
@@ -18,6 +19,22 @@ export function showEvent(text, danger = false) {
   ui.eventFeed.append(item);
   while (ui.eventFeed.children.length > 3) ui.eventFeed.firstElementChild.remove();
   window.setTimeout(() => item.remove(), 2700);
+}
+
+export function showBossAnnounce(title, subtitle = "") {
+  if (!ui.bossAnnounce) return;
+  setText(ui.bossAnnounceTitle, title);
+  setText(ui.bossAnnounceText, subtitle);
+  ui.bossAnnounce.classList.remove("is-visible");
+  void ui.bossAnnounce.offsetWidth;
+  ui.bossAnnounce.hidden = false;
+  ui.bossAnnounce.classList.add("is-visible");
+}
+
+export function hideBossAnnounce() {
+  if (!ui.bossAnnounce) return;
+  ui.bossAnnounce.classList.remove("is-visible");
+  ui.bossAnnounce.hidden = true;
 }
 
 let buffSignature = "";
@@ -68,6 +85,14 @@ export function updateHUD(state) {
     comboTimer,
     remaining,
     duration = GAME_DURATION,
+    boss = null,
+    bossPhase = 0,
+    showBossBar = false,
+    phase = "standard",
+    waveIndex = 0,
+    waveCount = 0,
+    bossLabel = "",
+    bossPhases = [],
   } = state;
   if (!player) return;
   setText(ui.score, numberFormat.format(score));
@@ -97,20 +122,47 @@ export function updateHUD(state) {
   renderBuffs(player);
 
   let alive = 0;
+  for (const enemy of enemies) if (enemy.alive) alive += 1;
   for (let index = 0; index < ui.enemyPips.length; index += 1) {
     const isAlive = Boolean(enemies[index]?.alive);
-    if (isAlive) alive += 1;
     ui.enemyPips[index].classList.toggle("is-destroyed", !isAlive);
   }
   setText(ui.enemyCount, alive);
-  setText(
-    ui.hostileStatus,
-    alive === 0
+
+  const bossVisible = Boolean(showBossBar && boss?.alive);
+  const bossMode = bossVisible || phase === "boss_entrance" || phase === "boss_fight";
+  ui.hostilePanel?.classList.toggle("is-boss", bossMode);
+  if (ui.bossBar) {
+    ui.bossBar.hidden = !bossVisible;
+    if (bossVisible) {
+      const bossRatio = Math.max(0, Math.min(1, boss.health / (boss.maxHealth || 1)));
+      ui.bossProgress.style.transform = `scaleX(${bossRatio})`;
+      setText(ui.bossBarLabel, bossLabel || boss.profile?.name || "Titán");
+      const phaseIndex = Math.max(0, Math.min(bossPhase, Math.max(0, bossPhases.length - 1)));
+      setText(ui.bossBarPhase, `FASE ${["I", "II", "III", "IV", "V"][phaseIndex] || phaseIndex + 1}`);
+      ui.bossBar.dataset.phase = String(bossPhase);
+      ui.bossBar.classList.toggle("is-critical", bossRatio <= 0.33);
+    }
+  }
+
+  let hostileStatus;
+  if (phase === "boss_entrance") {
+    hostileStatus = "Anomalía en el Núcleo";
+  } else if (phase === "boss_fight") {
+    hostileStatus = "Duelo contra el Titán";
+  } else if (phase === "boss_phase1") {
+    const wave = Math.min(waveIndex + 1, Math.max(1, waveCount));
+    hostileStatus = alive === 0
+      ? `Oleada ${wave}/${waveCount || 1} despejada`
+      : `Oleada ${wave}/${waveCount || 1} · ${alive === 1 ? "una señal" : `${numberFormat.format(alive)} señales`}`;
+  } else {
+    hostileStatus = alive === 0
       ? "Arena despejada"
       : alive === 1
         ? "Una señal hostil"
-        : `${numberFormat.format(alive)} señales activas`,
-  );
+        : `${numberFormat.format(alive)} señales activas`;
+  }
+  setText(ui.hostileStatus, hostileStatus);
   ui.combo.classList.toggle("is-active", combo > 1 && comboTimer > 0);
   setText(ui.combo, `Combo ×${Math.max(1, combo)}`);
 }
@@ -202,7 +254,7 @@ export function recordRun(run) {
   setText(ui.statKills, `${run.kills}/${enemyTotal}`);
   setText(
     ui.statAccuracy,
-    `${run.shots ? Math.min(100, Math.round((run.hits / run.shots) * 100)) : 0}%`,
+    `${accuracy(run.hits, run.shots)}%`,
   );
   const elapsedSeconds = Math.max(0, Math.floor(run.elapsed));
   setText(
@@ -289,7 +341,7 @@ export function drawMinimap(player, enemies, time = 0, pickups = []) {
     context.beginPath();
     context.fillStyle = `#${enemy.color.toString(16).padStart(6, "0")}`;
     context.globalAlpha = 0.78 + Math.sin(time * 5 + enemy.index) * 0.2;
-    context.arc(point.x, point.y, 3.2, 0, Math.PI * 2);
+    context.arc(point.x, point.y, enemy.isBoss ? 5.4 : 3.2, 0, Math.PI * 2);
     context.fill();
   });
   context.globalAlpha = 1;

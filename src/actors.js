@@ -7,7 +7,7 @@ import {
   enemyBulletMaterial,
   enemyBulletMaterialFor,
   playerBulletMaterial,
-} from "./effects.js";
+} from "./presentation/effects.js";
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 

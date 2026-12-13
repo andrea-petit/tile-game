@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { GAME_DURATION, numberFormat, ui, reducedMotion } from "./core.js";
-import { LEVELS } from "./levels.js";
+import { LEVELS, levelEnemyTotal } from "./content/levels.js";
 import {
   buildMap,
+  findCenterSpawn,
   findPath,
   hasLineOfSight,
   isSolidWorld,
@@ -11,25 +12,36 @@ import {
   pickEnemySpawns,
   pickPlayerSpawn,
   randomOpenTile,
+  setBossMood,
   tileCenter,
   updateSpawnPads,
   worldToTile,
 } from "./world.js";
 import { createBullet, createEnemy, createPlayer } from "./actors.js";
-import { pickEnemyProfiles, tuneProfile } from "./enemies.js";
-import { createModifiers } from "./upgrades.js";
-import { randomPowerup } from "./powerups.js";
+import { buildBossProfile, enemyById, pickEnemyProfiles, tuneProfile } from "./content/enemies.js";
+import { createModifiers } from "./content/upgrades.js";
+import { randomPowerup } from "./content/powerups.js";
 import {
+  clearBossPillars,
   clearShockwaves,
   createPickupMesh,
   disposePickupMesh,
   disposeTank,
   particles,
+  spawnBossPillar,
   spawnShockwave,
+  updateBossPillars,
   updateShockwaves,
-} from "./effects.js";
+} from "./presentation/effects.js";
 import { scene } from "./world.js";
-import { showEvent } from "./interface.js";
+import { hideBossAnnounce, showBossAnnounce, showEvent } from "./presentation/interface.js";
+import {
+  COMBO_WINDOW,
+  HIT_POINTS,
+  comboAfterKill,
+  killPoints,
+  sectorBonus,
+} from "./simulation/scoring.js";
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const PICKUP_LIFETIME = 22;
@@ -75,6 +87,25 @@ export class Simulation {
     this.pickupMax = 13;
     this.ragePerKill = 0.09;
     this.maxRage = 0.54;
+    // Secuencia de jefe (solo sector 05): fases, oleadas y entrada.
+    this.sequence = null;
+    this.phase = "standard";
+    this.phaseElapsed = 0;
+    this.phaseDuration = GAME_DURATION;
+    this.enemyTotal = 0;
+    this.waveIndex = 0;
+    this.waveCount = 0;
+    this.wavePause = 0;
+    this.boss = null;
+    this.bossPhase = 0;
+    this.bossCheckpoint = false;
+    this.bossDefeated = false;
+    this.bossBarVisible = false;
+    this.entranceTimer = 0;
+    this.entranceDuration = 0;
+    this.entranceHitstop = 0;
+    this.entranceStage = 0;
+    this.announceTimer = 0;
   }
 
   clear() {
@@ -82,58 +113,88 @@ export class Simulation {
     this.enemies.forEach((enemy) => disposeTank(enemy));
     this.player = null;
     this.enemies = [];
+    this.boss = null;
     this.bullets.forEach((bullet) => scene.remove(bullet.mesh));
     this.bullets = [];
     this.pickups.forEach((pickup) => disposePickupMesh(pickup.visual));
     this.pickups = [];
     clearShockwaves();
+    clearBossPillars();
     particles.clear();
+    hideBossAnnounce();
+    setBossMood(false);
+    this.bossBarVisible = false;
+    this.announceTimer = 0;
   }
 
-  reset(level = LEVELS[0], modifiers = null) {
+  reset(level = LEVELS[0], modifiers = null, options = {}) {
     this.clear();
     this.level = level;
+    this.sequence = level.bossSequence ?? null;
     this.duration = level.duration ?? GAME_DURATION;
+    this.phase = this.sequence ? "boss_phase1" : "standard";
+    this.phaseElapsed = 0;
+    this.phaseDuration = this.sequence?.phase1?.duration ?? this.duration;
+    this.duration = this.phaseDuration;
+    this.enemyTotal = 0;
+    this.waveIndex = 0;
+    this.waveCount = this.sequence?.phase1?.waves?.length ?? 0;
+    this.wavePause = 0;
+    this.bossPhase = 0;
+    this.bossCheckpoint = false;
+    this.bossDefeated = false;
+    this.bossBarVisible = false;
+    this.entranceTimer = 0;
+    this.entranceHitstop = 0;
+    this.entranceStage = 0;
+    this.announceTimer = 0;
     this.modifiers = { ...createModifiers(), ...(modifiers || {}) };
     buildMap(level);
 
     // Cada partida sortea posiciones y arquetipos: no hay dos arenas iguales.
-    const playerSpawn = pickPlayerSpawn();
-    const spawnRule = level.spawn || {};
-    const enemySpawns = pickEnemySpawns(
-      level.enemies,
-      playerSpawn,
-      spawnRule.separation ?? 5,
-      spawnRule.clearance ?? 7,
-    );
-    const profiles = pickEnemyProfiles(level.enemies, level.pool)
-      .map((profile) => tuneProfile(profile, level.difficulty));
-
-    // El último hostil del sector final es un Titán con stats propios.
-    if (level.boss && profiles.length) {
-      const base = profiles[profiles.length - 1];
-      profiles[profiles.length - 1] = {
-        ...base,
-        name: level.boss.name,
-        health: base.health * level.boss.health,
-        scale: base.scale * level.boss.scale,
-        damage: base.damage * level.boss.damage,
-        speed: base.speed * level.boss.speed,
-        color: level.boss.color ?? base.color,
-      };
+    let playerSpawn = pickPlayerSpawn();
+    if (this.sequence && options.startAtBoss) {
+      // En el checkpoint del jefe el jugador no debe nacer encima del Titán.
+      const center = findCenterSpawn();
+      const centerPoint = tileCenter(center.col, center.row);
+      for (let attempt = 0; attempt < 24; attempt += 1) {
+        const point = tileCenter(playerSpawn.col, playerSpawn.row);
+        if (point.distanceTo(centerPoint) > 9) break;
+        playerSpawn = pickPlayerSpawn();
+      }
     }
-
     this.player = createPlayer(playerSpawn, this.modifiers);
     if (this.modifiers.shieldStart > 0) {
       this.player.upgradeShield = this.modifiers.shieldStart;
       this.player.shieldHealth = this.modifiers.shieldStart;
     }
-    this.enemies = enemySpawns.map((spawn, index) => createEnemy(spawn, index, profiles[index]));
-    updateSpawnPads(
-      playerSpawn,
-      enemySpawns,
-      profiles.map((profile) => profile.color),
-    );
+
+    if (this.sequence) {
+      // El sector final nunca mezcla al jefe con la formación inicial.
+      if (options.startAtBoss) {
+        this.startBossEntrance({ short: true });
+      } else {
+        this.spawnWave(0, playerSpawn);
+      }
+    } else {
+      const spawnRule = level.spawn || {};
+      const enemySpawns = pickEnemySpawns(
+        level.enemies,
+        playerSpawn,
+        spawnRule.separation ?? 5,
+        spawnRule.clearance ?? 7,
+      );
+      const profiles = pickEnemyProfiles(level.enemies, level.pool)
+        .map((profile) => tuneProfile(profile, level.difficulty));
+      this.enemies = enemySpawns.map((spawn, index) => createEnemy(spawn, index, profiles[index]));
+      this.enemyTotal = levelEnemyTotal(level);
+      updateSpawnPads(
+        playerSpawn,
+        enemySpawns,
+        profiles.map((profile) => profile.color),
+      );
+    }
+
     this.elapsed = 0;
     this.score = 0;
     this.kills = 0;
@@ -152,15 +213,195 @@ export class Simulation {
     this.active = true;
   }
 
+  // Genera una oleada completa de la fase 1. Los hostiles ya muertos se
+  // conservan en `enemies` para que los pips del HUD sigan siendo estables.
+  spawnWave(index, playerSpawn = null) {
+    const waves = this.sequence?.phase1?.waves || [];
+    const wave = waves[index];
+    if (!wave) return;
+    const spawnRule = this.level.spawn || {};
+    const origin = playerSpawn
+      || (this.player
+        ? worldToTile(this.player.group.position.x, this.player.group.position.z)
+        : pickPlayerSpawn());
+    const spawns = pickEnemySpawns(
+      wave.enemies,
+      origin,
+      spawnRule.separation ?? 5,
+      spawnRule.clearance ?? 7,
+    );
+    const profiles = pickEnemyProfiles(wave.enemies, wave.pool || this.level.pool)
+      .map((profile) => tuneProfile(profile, this.level.difficulty));
+    const startIndex = this.enemies.length;
+    const waveEnemies = spawns.map((spawn, offset) => (
+      createEnemy(spawn, startIndex + offset, profiles[offset])
+    ));
+    this.enemies.push(...waveEnemies);
+    this.enemyTotal += waveEnemies.length;
+    this.waveIndex = index;
+    this.wavePause = 0;
+    updateSpawnPads(
+      index === 0 ? origin : null,
+      spawns,
+      profiles.map((profile) => profile.color),
+    );
+    showEvent(
+      `Oleada ${index + 1}/${waves.length} · ${waveEnemies.length} hostiles`,
+      index === waves.length - 1,
+    );
+  }
+
+  beginBossEntrance({ short = false } = {}) {
+    if (!this.sequence || this.phase === "boss_entrance" || this.phase === "boss_fight") return;
+    const entrance = this.sequence.entrance || {};
+    this.phase = "boss_entrance";
+    this.bossCheckpoint = true;
+    this.wavePause = 0;
+    this.entranceTimer = 0;
+    this.entranceDuration = short ? 1 : (entrance.duration ?? 3);
+    this.entranceHitstop = short ? 0 : (entrance.hitstop ?? 0);
+    this.entranceStage = 0;
+    this.bossBarVisible = false;
+    this.announceTimer = 0;
+    // La entrada es un respiro: se invalidan los proyectiles en vuelo sin
+    // reasignar el array (updateBullets puede estar recorriéndolo ahora mismo).
+    for (const bullet of this.bullets) {
+      bullet.life = 0;
+      scene.remove(bullet.mesh);
+    }
+    if (this.player) {
+      this.player.invulnerable = Math.max(this.player.invulnerable, this.entranceDuration + 0.6);
+    }
+    setBossMood(true);
+    const bossConfig = this.sequence.boss || this.level.boss || {};
+    const base = enemyById(bossConfig.profileId || "juggernaut");
+    const profile = buildBossProfile(base, bossConfig, this.level.difficulty);
+    // El patrón del Titán ya dispara abanicos; una sola ráfaga por ciclo evita
+    // que la fase III sature la arena de proyectiles.
+    profile.burst = 1;
+    const spawn = findCenterSpawn();
+    this.boss = createEnemy(spawn, this.enemies.length, profile);
+    this.boss.isBoss = true;
+    this.boss.health = this.boss.maxHealth = Math.round(profile.health);
+    this.boss.group.position.y = 10;
+    this.enemies.push(this.boss);
+    this.enemyTotal += 1;
+    showEvent("Anomalía detectada en el Núcleo", true);
+    this.sound.bossAlarm();
+  }
+
+  updateBossEntrance(dt, time, realDt) {
+    const entrance = this.sequence?.entrance || {};
+    // Hitstop de la última baja: 120 ms de congelación antes de que la arena reaccione.
+    if (this.entranceHitstop > 0) {
+      this.entranceHitstop = Math.max(0, this.entranceHitstop - realDt);
+      return;
+    }
+    this.entranceTimer += realDt;
+    const t = this.entranceTimer;
+
+    if (this.entranceStage < 1 && t >= 0.2) {
+      this.entranceStage = 1;
+      this.shake = Math.max(this.shake, 0.18);
+    }
+    if (this.entranceStage < 2 && t >= 0.5) {
+      this.entranceStage = 2;
+      this.shake = Math.max(this.shake, 0.42);
+      this.sound.bossAlarm();
+    }
+    if (this.entranceStage < 3 && t >= 0.8) {
+      this.entranceStage = 3;
+      this.sound.bossArrival();
+      if (this.boss) spawnBossPillar(this.boss.group.position, this.boss.color);
+    }
+
+    if (this.boss) {
+      const descent = THREE.MathUtils.clamp((t - 0.8) / 0.8, 0, 1);
+      this.boss.group.position.y = 10 * (1 - descent);
+      this.boss.group.rotation.y += dt * 1.6;
+      this.boss.body.position.y = 0.88 + Math.sin(time * 6) * 0.06;
+      if (descent >= 1 && this.entranceStage < 4) {
+        this.entranceStage = 4;
+        spawnShockwave(this.boss.group.position, this.boss.color, 8);
+        particles.spawn(this.boss.group.position, this.boss.color, 70, 8);
+        particles.spawn(this.boss.group.position, 0xffffff, 18, 4);
+        this.shake = Math.max(this.shake, 1.15);
+        this.sound.explosion();
+      }
+    }
+
+    if (this.entranceStage < 5 && t >= Math.min(1.6, this.entranceDuration * 0.7)) {
+      this.entranceStage = 5;
+      this.bossBarVisible = true;
+      showBossAnnounce(entrance.bossBarLabel || "TITÁN", "");
+      this.sound.bossPhase();
+    }
+    if (this.entranceStage < 6 && t >= Math.min(2.2, this.entranceDuration * 0.9)) {
+      this.entranceStage = 6;
+      showBossAnnounce(entrance.bossBarLabel || "TITÁN", entrance.subtitle || "");
+    }
+
+    if (t >= this.entranceDuration) this.finishBossEntrance();
+  }
+
+  finishBossEntrance() {
+    const entrance = this.sequence?.entrance || {};
+    const bossConfig = this.sequence?.boss || {};
+    this.phase = "boss_fight";
+    this.phaseElapsed = 0;
+    this.phaseDuration = bossConfig.duration ?? 120;
+    this.duration = this.phaseDuration;
+    this.bossBarVisible = true;
+    this.bossPhase = 0;
+    if (this.boss) {
+      this.boss.group.position.y = 0;
+      this.boss.fireCooldown = 1.2;
+    }
+    if (this.player) this.player.invulnerable = Math.max(this.player.invulnerable, 1);
+    if (this.entranceStage < 6) {
+      showBossAnnounce(entrance.bossBarLabel || "TITÁN", entrance.subtitle || "");
+    }
+    this.announceTimer = 1.2;
+    this.sound.bossTheme();
+    showEvent("Duelo contra el Titán · sin refuerzos", true);
+  }
+
+  updateBossPhase() {
+    if (!this.boss || !this.sequence) return;
+    const thresholds = this.sequence.boss?.phases || [1, 0.66, 0.33];
+    const ratio = Math.max(0, this.boss.health / (this.boss.maxHealth || 1));
+    let phase = 0;
+    for (let index = 1; index < thresholds.length; index += 1) {
+      if (ratio <= thresholds[index]) phase = index;
+    }
+    if (phase <= this.bossPhase) return;
+    this.bossPhase = phase;
+    this.boss.burstLeft = 0;
+    this.boss.fireCooldown = Math.max(this.boss.fireCooldown, 1);
+    if (this.player) this.player.invulnerable = Math.max(this.player.invulnerable, 1);
+    this.shake = Math.max(this.shake, 0.8);
+    spawnShockwave(this.boss.group.position, this.boss.color, 5.5);
+    particles.spawn(this.boss.group.position, this.boss.color, 34, 6);
+    this.sound.bossPhase();
+    showEvent(
+      phase === 1
+        ? "Titán · fase II · abanico de núcleo"
+        : "Titán · fase III · sobrecarga total",
+      true,
+    );
+  }
+
   getRemaining() {
-    return Math.max(0, this.duration - this.elapsed);
+    return Math.max(0, this.phaseDuration - this.phaseElapsed);
   }
 
   finish(reason) {
     if (!this.active) return;
     this.active = false;
+    this.bossBarVisible = false;
+    hideBossAnnounce();
     if (reason === "victory") {
-      this.score += Math.ceil(this.getRemaining()) * 5 + Math.round(this.player.health) * 2;
+      this.score += sectorBonus(this.getRemaining(), this.player.health);
     }
     this.onFinish(reason);
   }
@@ -240,21 +481,33 @@ export class Simulation {
       1,
     );
     const target = _shotTarget.copy(player.group.position).addScaledVector(player.velocity, lead);
-    const direction = _shotDirection.copy(target).sub(from).setY(0);
-    if (direction.lengthSq() < 0.0001) direction.set(0, 0, 1);
-    direction.normalize();
-    direction.applyAxisAngle(Y_AXIS, (Math.random() - 0.5) * profile.spread * (1 - rage * 0.6));
-    const position = _shotPosition.copy(from).addScaledVector(direction, 1.42 * profile.scale);
-    position.y = 0.92;
-    this.bullets.push(createBullet(
-      "enemy",
-      position,
-      direction,
-      profile.bulletSpeed,
-      profile.damage * (1 + rage * 0.5),
-      { scale: profile.bulletScale, color: profile.color },
-    ));
-    particles.spawn(position, profile.color, 3, 0.9);
+    const baseDirection = _shotDirection.copy(target).sub(from).setY(0);
+    if (baseDirection.lengthSq() < 0.0001) baseDirection.set(0, 0, 1);
+    baseDirection.normalize();
+    const spread = (Math.random() - 0.5) * profile.spread * (1 - rage * 0.6);
+    // El Titán cambia de patrón por umbrales de vida: cañón → abanico → sobrecarga.
+    const isBoss = enemy === this.boss;
+    const offsets = isBoss
+      ? this.bossPhase >= 2
+        ? [-0.26, -0.13, 0, 0.13, 0.26]
+        : this.bossPhase === 1
+          ? [-0.15, 0, 0.15]
+          : [0]
+      : [0];
+    for (const offset of offsets) {
+      const direction = _direction.copy(baseDirection).applyAxisAngle(Y_AXIS, spread + offset);
+      const position = _shotPosition.copy(from).addScaledVector(direction, 1.42 * profile.scale);
+      position.y = 0.92;
+      this.bullets.push(createBullet(
+        "enemy",
+        position,
+        direction,
+        profile.bulletSpeed,
+        profile.damage * (1 + rage * 0.5),
+        { scale: profile.bulletScale, color: profile.color },
+      ));
+    }
+    particles.spawn(_shotPosition, profile.color, 3, 0.9);
     this.sound.enemyShoot();
   }
 
@@ -264,9 +517,9 @@ export class Simulation {
     enemy.burstLeft = 0;
     enemy.group.visible = false;
     this.kills += 1;
-    this.combo = this.comboTimer > 0 ? Math.min(this.combo + 1, 5) : 1;
-    this.comboTimer = 8;
-    const points = 100 * this.combo;
+    this.combo = comboAfterKill(this.combo, this.comboTimer);
+    this.comboTimer = COMBO_WINDOW;
+    const points = killPoints(this.combo);
     this.score += points;
     const position = enemy.group.position.clone();
     position.y = 0.8;
@@ -278,9 +531,41 @@ export class Simulation {
     showEvent(
       `Hostil ${String(enemy.index + 1).padStart(2, "0")} · ${enemy.profile.name} · +${numberFormat.format(points)}`,
     );
+
+    if (enemy === this.boss) {
+      particles.spawn(position, 0xffffff, 40, 7);
+      spawnShockwave(enemy.group.position, 0xffffff, 7);
+      spawnShockwave(enemy.group.position, enemy.color, 9);
+      this.shake = Math.max(this.shake, 1.3);
+      this.bossBarVisible = false;
+      this.bossDefeated = true;
+      setBossMood(false);
+      showEvent("Titán neutralizado · Núcleo desactivado", true);
+      this.finish("victory");
+      return;
+    }
+
     // Algunos hostiles sueltan un poder al caer.
     if (Math.random() < 0.22) this.spawnPickup(enemy.group.position);
-    if (this.kills === this.enemies.length) this.finish("victory");
+
+    if (this.sequence && this.phase === "boss_phase1") {
+      if (this.enemies.some((other) => other.alive)) return;
+      if (this.waveIndex + 1 < this.waveCount) {
+        this.wavePause = 2;
+        showEvent(
+          `Oleada ${this.waveIndex + 1}/${this.waveCount} despejada · refuerzos en 2 s`,
+        );
+        // La primera oleada cerrada suelta un drop extra para premiar el ritmo.
+        if (Math.random() < 0.65) this.spawnPickup();
+      } else {
+        this.beginBossEntrance();
+      }
+      return;
+    }
+
+    if (this.phase === "standard" && this.kills === this.enemies.length) {
+      this.finish("victory");
+    }
   }
 
   damageEnemy(enemy, damage) {
@@ -288,14 +573,18 @@ export class Simulation {
     enemy.health -= damage;
     enemy.flash = 0.1;
     this.hits += 1;
-    this.score += 10;
+    this.score += HIT_POINTS;
     const ratio = Math.max(0, enemy.health / enemy.maxHealth);
     enemy.bar.scale.x = 1.38 * ratio;
     const position = enemy.group.position.clone();
     position.y = 0.85;
     particles.spawn(position, enemy.color, 7, 2.5);
     this.sound.hit();
-    if (enemy.health <= 0) this.destroyEnemy(enemy);
+    if (enemy.health <= 0) {
+      this.destroyEnemy(enemy);
+      return;
+    }
+    if (enemy === this.boss) this.updateBossPhase();
   }
 
   damagePlayer(amount) {
@@ -390,7 +679,9 @@ export class Simulation {
             break;
           }
         }
-        if (!this.active) return;
+        // La última baja puede haber abierto la entrada del jefe: se corta el
+        // resto del frame para que ningún proyectil toque al Titán antes de tiempo.
+        if (!this.active || this.phase === "boss_entrance") return;
         if (impacted) continue;
       } else if (this.player?.alive) {
         const dx = position.x - this.player.group.position.x;
@@ -634,7 +925,7 @@ export class Simulation {
 
   updateEnemies(dt, time) {
     const player = this.player;
-    if (!player) return;
+    if (!player || this.phase === "boss_entrance") return;
     const playerPosition = player.group.position;
     const playerTile = worldToTile(playerPosition.x, playerPosition.z);
     // Enfurecimiento progresivo: cada baja acelera y agresiva a los supervivientes.
@@ -739,8 +1030,10 @@ export class Simulation {
           if (enemy.burstLeft > 0) {
             enemy.burstTimer = profile.burstGap;
           } else {
+            const bossTempo = enemy === this.boss ? 1 - this.bossPhase * 0.18 : 1;
             enemy.fireCooldown = (profile.cooldownMin
-              + Math.random() * (profile.cooldownMax - profile.cooldownMin)) * (1 - rage * 0.4);
+              + Math.random() * (profile.cooldownMax - profile.cooldownMin))
+              * (1 - rage * 0.4) * bossTempo;
           }
         }
       } else if (enemy.los && distance < profile.range && enemy.fireCooldown <= 0) {
@@ -752,7 +1045,21 @@ export class Simulation {
 
   update(dt, time, input, realDt = dt) {
     if (!this.active) return;
+    if (this.phase === "boss_entrance") {
+      // La entrada congela reloj, daño y disparo: es un respiro, no una emboscada.
+      this.updateBossEntrance(dt, time, realDt);
+      updateShockwaves(dt);
+      updateBossPillars(dt);
+      particles.update(dt);
+      return;
+    }
+
     this.elapsed += realDt;
+    this.phaseElapsed += realDt;
+    if (this.announceTimer > 0) {
+      this.announceTimer -= realDt;
+      if (this.announceTimer <= 0) hideBossAnnounce();
+    }
     const remaining = this.getRemaining();
     const second = Math.ceil(remaining);
     if (second <= 5 && second > 0 && second !== this.lastCountdownSecond) {
@@ -767,17 +1074,23 @@ export class Simulation {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) this.combo = 0;
     }
+    if (this.phase === "boss_phase1" && this.wavePause > 0) {
+      this.wavePause -= dt;
+      if (this.wavePause <= 0) this.spawnWave(this.waveIndex + 1);
+    }
 
     this.updatePlayer(dt, time, input);
     this.updateEnemies(dt, time);
     if (!this.active) {
       updateShockwaves(dt);
+      updateBossPillars(dt);
       particles.update(dt);
       return;
     }
     this.updatePickups(dt, time);
     this.updateBullets(dt);
     updateShockwaves(dt);
+    updateBossPillars(dt);
     particles.update(dt);
   }
 
@@ -796,6 +1109,7 @@ export class Simulation {
       pickup.visual.core.position.y = 1.05 + Math.sin(time * 2.2 + pickup.phase) * 0.14;
     });
     updateShockwaves(dt);
+    updateBossPillars(dt);
     particles.update(dt);
   }
 }

@@ -9,25 +9,15 @@
       content="TRIADA: campaña 3D de tanques triangulares. Despeja cinco sectores con mapas y enemigos distintos, recoge poderes y sobrevive al Núcleo."
     />
     <title>TRIADA — Campaña 3D</title>
-    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css" />
-
-    <script type="importmap">
-      {
-        "imports": {
-          "three": "https://cdn.jsdelivr.net/npm/three@0.162.0/build/three.module.js",
-          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.162.0/examples/jsm/"
-        }
-      }
-    </script>
+    <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
     <a class="skip-link" href="#nickname">Saltar al registro de piloto</a>
@@ -155,6 +145,19 @@
           </div>
         </header>
 
+        <div id="boss-bar" class="boss-bar" role="group" aria-label="Integridad del Titán" hidden>
+          <div class="boss-bar-head">
+            <span id="boss-bar-label" class="boss-bar-label">TITÁN</span>
+            <span id="boss-bar-phase" class="boss-bar-phase">FASE I</span>
+          </div>
+          <div class="boss-track" aria-hidden="true"><span id="boss-progress"></span></div>
+        </div>
+
+        <div id="boss-announce" class="boss-announce" role="status" aria-live="assertive" hidden>
+          <strong id="boss-announce-title">TITÁN</strong>
+          <span id="boss-announce-text">El Núcleo no se rinde. Se defiende.</span>
+        </div>
+
         <div class="hud-left">
           <section class="hud-panel score-panel" aria-label="Puntuación">
             <span class="micro-label">Score de combate</span>
@@ -222,6 +225,7 @@
           <p id="sector-clear-eyebrow" class="eyebrow">Sector 01 despejado</p>
           <h2 id="sector-clear-title">Avanza al siguiente sector</h2>
           <p id="sector-clear-stats" class="muted">+0 puntos · 0/0 hostiles · 00:00</p>
+          <p id="bridge-narrative" class="bridge-narrative"></p>
 
           <div class="upgrade-picker">
             <div class="upgrade-picker-head">
@@ -345,6 +349,6 @@
 
     <noscript><div class="noscript">Activa JavaScript para iniciar TRIADA.</div></noscript>
 
-    <script type="module" src="game.js"></script>
+    <script type="module" src="/src/main.js"></script>
   </body>
 </html>

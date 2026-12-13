@@ -5,7 +5,8 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { $, coarsePointer, mobileDevice, lowPowerDevice, MAX_PIXEL_RATIO } from "./core.js";
-import { LEVELS, MAX_ENEMIES } from "./levels.js";
+import { LEVELS, MAX_ENEMIES } from "./content/levels.js";
+import { createPathfinder } from "./world/pathfinding.js";
 
 export const TILE = 2;
 export const COLS = 37;
@@ -25,7 +26,7 @@ export const ENEMY_COLORS = [
 
 function detectWebGL() {
   const canvas = document.createElement("canvas");
-  let webgl2 = false;
+  let webgl2;
   let webgl1 = false;
   try {
     const gl = canvas.getContext("webgl2");
@@ -103,7 +104,7 @@ try {
   } catch {
     // El diagnóstico nunca debe ocultar el error original.
   }
-  throw new Error("WebGL no disponible");
+  throw new Error("WebGL no disponible", { cause: error });
 }
 
 let currentPixelRatio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
@@ -192,7 +193,8 @@ export function renderFrame() {
   else renderer.render(scene, camera);
 }
 
-scene.add(new THREE.HemisphereLight(0x91d9ff, 0x080912, 1.25));
+const hemisphereLight = new THREE.HemisphereLight(0x91d9ff, 0x080912, 1.25);
+scene.add(hemisphereLight);
 const keyLight = new THREE.DirectionalLight(0xd5edff, 2.7);
 keyLight.position.set(-18, 34, 20);
 keyLight.castShadow = !coarsePointer;
@@ -318,67 +320,16 @@ export function hasLineOfSight(from, to) {
   return true;
 }
 
-const PATH_SIZE = COLS * ROWS;
-const pathGScore = new Float32Array(PATH_SIZE);
-const pathFScore = new Float32Array(PATH_SIZE);
-const pathCameFrom = new Int32Array(PATH_SIZE);
-const pathClosed = new Uint8Array(PATH_SIZE);
-const pathInOpen = new Uint8Array(PATH_SIZE);
-const PATH_DIRECTIONS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const findPathTiles = createPathfinder({
+  cols: COLS,
+  rows: ROWS,
+  isWall: isWallTile,
+});
 
+// Adaptador de presentación: la simulación recibe posiciones del mundo, pero
+// el algoritmo A* vive en un módulo puro sin Three.
 export function findPath(start, goal) {
-  if (isWallTile(goal.col, goal.row)) return [];
-  const startIndex = start.row * COLS + start.col;
-  const goalIndex = goal.row * COLS + goal.col;
-  if (startIndex === goalIndex) return [];
-  pathGScore.fill(Infinity);
-  pathFScore.fill(Infinity);
-  pathCameFrom.fill(-1);
-  pathClosed.fill(0);
-  pathInOpen.fill(0);
-  const open = [startIndex];
-  pathGScore[startIndex] = 0;
-  pathFScore[startIndex] = Math.abs(start.col - goal.col) + Math.abs(start.row - goal.row);
-  pathInOpen[startIndex] = 1;
-
-  while (open.length) {
-    let bestIndex = 0;
-    for (let i = 1; i < open.length; i += 1) {
-      if (pathFScore[open[i]] < pathFScore[open[bestIndex]]) bestIndex = i;
-    }
-    const current = open.splice(bestIndex, 1)[0];
-    pathInOpen[current] = 0;
-    if (current === goalIndex) {
-      const path = [];
-      let cursor = current;
-      while (cursor !== startIndex && cursor >= 0) {
-        path.push(tileCenter(cursor % COLS, Math.floor(cursor / COLS)));
-        cursor = pathCameFrom[cursor];
-      }
-      return path.reverse();
-    }
-    pathClosed[current] = 1;
-    const currentCol = current % COLS;
-    const currentRow = Math.floor(current / COLS);
-    for (const [dc, dr] of PATH_DIRECTIONS) {
-      const col = currentCol + dc;
-      const row = currentRow + dr;
-      if (isWallTile(col, row)) continue;
-      const neighbor = row * COLS + col;
-      if (pathClosed[neighbor]) continue;
-      const tentative = pathGScore[current] + 1;
-      if (tentative < pathGScore[neighbor]) {
-        pathCameFrom[neighbor] = current;
-        pathGScore[neighbor] = tentative;
-        pathFScore[neighbor] = tentative + Math.abs(col - goal.col) + Math.abs(row - goal.row);
-        if (!pathInOpen[neighbor]) {
-          open.push(neighbor);
-          pathInOpen[neighbor] = 1;
-        }
-      }
-    }
-  }
-  return [];
+  return findPathTiles(start, goal).map((tile) => tileCenter(tile.col, tile.row));
 }
 
 export function lerpAngle(from, to, amount) {
@@ -413,6 +364,23 @@ function shuffledOpenTiles() {
 
 export function pickPlayerSpawn() {
   return openSpawnTiles[Math.floor(Math.random() * openSpawnTiles.length)];
+}
+
+// Punto de aparición del jefe: el tile libre más cercano al centro de la arena.
+// El layout del sector 05 deja ese centro despejado a propósito.
+export function findCenterSpawn() {
+  let best = null;
+  let bestDistance = Infinity;
+  for (const tile of openSpawnTiles) {
+    const x = (tile.col - COLS / 2 + 0.5) * TILE;
+    const z = (tile.row - ROWS / 2 + 0.5) * TILE;
+    const distance = x * x + z * z;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = tile;
+    }
+  }
+  return best || randomOpenTile();
 }
 
 // Reparte los hostiles lejos del jugador y entre sí. La segunda pasada relaja
@@ -500,20 +468,54 @@ basePlane.position.y = -0.31;
 basePlane.receiveShadow = true;
 scene.add(basePlane);
 
+const BASE_KEY_INTENSITY = 2.7;
+const BASE_HEMISPHERE_INTENSITY = 1.25;
+
 function applyTheme(level) {
   const theme = level.theme;
   scene.background.set(theme.background);
   scene.fog.color.set(theme.fog);
   keyLight.color.set(theme.key);
+  keyLight.intensity = BASE_KEY_INTENSITY;
+  hemisphereLight.intensity = BASE_HEMISPHERE_INTENSITY;
   capMesh.material.color.set(theme.cap);
   capMesh.material.emissive.set(theme.capEmissive);
+  capMesh.material.emissiveIntensity = 0.45;
   gridLines.material.color.set(theme.grid);
   basePlane.material.color.set(theme.background);
   if (dust) dust.material.color.set(theme.dust);
-  if (cyanLight) cyanLight.color.set(theme.accent);
+  if (cyanLight) {
+    cyanLight.color.set(theme.accent);
+    cyanLight.intensity = 56;
+  }
   if (magentaLight) {
     magentaLight.color.set(theme.accent);
     magentaLight.color.offsetHSL(0.45, 0, 0.04);
+    magentaLight.intensity = 42;
+  }
+}
+
+// Ambiente del clímax: la arena se apaga, las balizas se tiñen de rojo y la
+// luz clave baja para que el Titán sea la única fuente brillante.
+export function setBossMood(active) {
+  if (!active) {
+    applyTheme(currentLevel);
+    return;
+  }
+  keyLight.intensity = 0.85;
+  hemisphereLight.intensity = 0.32;
+  scene.background.set(0x16040c);
+  scene.fog.color.set(0x16040c);
+  capMesh.material.emissive.set(0x5c0a1f);
+  capMesh.material.emissiveIntensity = 0.95;
+  gridLines.material.color.set(0xff2f5f);
+  if (cyanLight) {
+    cyanLight.color.set(0xff2f5f);
+    cyanLight.intensity = 72;
+  }
+  if (magentaLight) {
+    magentaLight.color.set(0xff2f5f);
+    magentaLight.intensity = 60;
   }
 }
 
