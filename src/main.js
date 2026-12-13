@@ -46,7 +46,9 @@ let runBest = 0;
 let minimapAccumulator = 0;
 let hudAccumulator = 0;
 let stickPointer = null;
-let introTimer = 0;
+// El banner de sector es UI: se mide con reloj de pared para que no se alargue
+// en equipos lentos donde cada frame aporta poco delta.
+let introEndsAt = 0;
 let startSector = 0;
 let pendingUpgrades = [];
 let selectedUpgradeId = null;
@@ -333,7 +335,7 @@ function loadLevel(index, options = {}) {
   hudAccumulator = 0;
   cameraTarget.copy(simulation.player.group.position);
   gameState = "intro";
-  introTimer = 1.7;
+  introEndsAt = performance.now() + 1700;
   resetInput();
   input.pointerActive = false;
   ui.start.hidden = true;
@@ -770,9 +772,8 @@ renderer.setAnimationLoop(() => {
       minimapAccumulator = 1 / 15;
     }
   } else if (gameState === "intro") {
-    introTimer -= realDt;
     simulation.updateAmbient(dt, time, false);
-    if (introTimer <= 0) {
+    if (performance.now() >= introEndsAt) {
       ui.sectorBanner.hidden = true;
       gameState = "playing";
     }

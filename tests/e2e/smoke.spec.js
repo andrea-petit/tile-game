@@ -6,6 +6,7 @@ test.describe("TRIADA — smoke", () => {
     page.on("pageerror", (error) => pageErrors.push(error.message));
 
     await page.goto("/");
+    await page.bringToFront();
     await expect(page).toHaveTitle(/TRIADA/);
     await expect(page.locator("#start-screen")).toBeVisible();
     await expect(page.locator("#webgl-fallback")).toBeHidden();
@@ -44,6 +45,7 @@ test.describe("TRIADA — smoke", () => {
     });
 
     await page.goto("/");
+    await page.bringToFront();
     await expect(page.locator("#start-screen")).toBeVisible();
     await expect(page.locator(".sector-node[data-sector='4']")).toHaveClass(/is-selected/);
     await page.locator("#nickname").fill("Nova");
